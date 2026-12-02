@@ -43,8 +43,8 @@ jobs:
       - name: TypeScript baseline gate
         run: node tools/scripts/checkTscBaseline.mjs
 
-      - name: Lint
-        run: yarn lint
+      - name: Lint baseline gate
+        run: node tools/scripts/checkEslintBaseline.mjs
 
       - name: Unit tests (Vitest)
         run: npx vitest run

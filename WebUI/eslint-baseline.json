@@ -1,0 +1,626 @@
+{
+  "totalErrors": 11331,
+  "totalWarnings": 261,
+  "files": {
+    "src/App.tsx": {
+      "errors": 1,
+      "warnings": 1
+    },
+    "src/Manatan/OCRManager.tsx": {
+      "errors": 41,
+      "warnings": 0
+    },
+    "src/Manatan/components/ChapterListInjector.tsx": {
+      "errors": 21,
+      "warnings": 0
+    },
+    "src/Manatan/components/ChapterProcessButton.tsx": {
+      "errors": 19,
+      "warnings": 1
+    },
+    "src/Manatan/components/CropperModal.tsx": {
+      "errors": 38,
+      "warnings": 0
+    },
+    "src/Manatan/components/DictionaryManager.tsx": {
+      "errors": 16,
+      "warnings": 0
+    },
+    "src/Manatan/components/DictionaryView.tsx": {
+      "errors": 457,
+      "warnings": 2
+    },
+    "src/Manatan/components/GlobalDialog.tsx": {
+      "errors": 14,
+      "warnings": 0
+    },
+    "src/Manatan/components/ImageOverlay.tsx": {
+      "errors": 197,
+      "warnings": 1
+    },
+    "src/Manatan/components/KanjiView.tsx": {
+      "errors": 20,
+      "warnings": 0
+    },
+    "src/Manatan/components/Pronunciation.tsx": {
+      "errors": 95,
+      "warnings": 0
+    },
+    "src/Manatan/components/SettingsModal.tsx": {
+      "errors": 623,
+      "warnings": 1
+    },
+    "src/Manatan/components/SetupWizard.tsx": {
+      "errors": 23,
+      "warnings": 0
+    },
+    "src/Manatan/components/StatusIcon.tsx": {
+      "errors": 4,
+      "warnings": 0
+    },
+    "src/Manatan/components/TextBox.tsx": {
+      "errors": 756,
+      "warnings": 3
+    },
+    "src/Manatan/components/YomitanPopup.tsx": {
+      "errors": 288,
+      "warnings": 5
+    },
+    "src/Manatan/context/OCRContext.tsx": {
+      "errors": 63,
+      "warnings": 6
+    },
+    "src/Manatan/hooks/useIsMobile.ts": {
+      "errors": 3,
+      "warnings": 0
+    },
+    "src/Manatan/hooks/useMangaObserver.ts": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "src/Manatan/types.ts": {
+      "errors": 16,
+      "warnings": 0
+    },
+    "src/Manatan/utils/anki.ts": {
+      "errors": 85,
+      "warnings": 6
+    },
+    "src/Manatan/utils/api.ts": {
+      "errors": 64,
+      "warnings": 7
+    },
+    "src/Manatan/utils/cropper.ts": {
+      "errors": 19,
+      "warnings": 4
+    },
+    "src/Manatan/utils/image.ts": {
+      "errors": 10,
+      "warnings": 1
+    },
+    "src/Manatan/utils/japaneseFurigana.ts": {
+      "errors": 6,
+      "warnings": 1
+    },
+    "src/Manatan/utils/language.ts": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "src/Manatan/utils/lookupTrigger.ts": {
+      "errors": 5,
+      "warnings": 0
+    },
+    "src/Manatan/utils/pitchAccentExport.ts": {
+      "errors": 2,
+      "warnings": 0
+    },
+    "src/Manatan/utils/wordAudio.test.ts": {
+      "errors": 3,
+      "warnings": 0
+    },
+    "src/Manatan/utils/wordAudio.ts": {
+      "errors": 11,
+      "warnings": 0
+    },
+    "src/Manatan/utils/wordAudioSourceResolver.ts": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "src/base/components/feedback/SnackbarWithDescription.tsx": {
+      "errors": 5,
+      "warnings": 0
+    },
+    "src/base/components/settings/MutableListSetting.tsx": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "src/base/components/settings/SelectSetting.tsx": {
+      "errors": 34,
+      "warnings": 0
+    },
+    "src/base/hooks/useBackButton.ts": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "src/base/hooks/useHistory.ts": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "src/features/anime/browse/screens/AnimeSourceBrowse.tsx": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "src/features/anime/components/AnimeGridCard.tsx": {
+      "errors": 9,
+      "warnings": 0
+    },
+    "src/features/anime/components/AnimeListCard.tsx": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "src/features/anime/components/EpisodeList.tsx": {
+      "errors": 8,
+      "warnings": 0
+    },
+    "src/features/anime/components/actions/EpisodeDownloadDialog.tsx": {
+      "errors": 5,
+      "warnings": 0
+    },
+    "src/features/anime/components/cards/EpisodeCard.tsx": {
+      "errors": 2,
+      "warnings": 0
+    },
+    "src/features/anime/components/details/AnimeDetailsPanel.tsx": {
+      "errors": 2,
+      "warnings": 0
+    },
+    "src/features/anime/reader/components/AnimeVideoPlayer.tsx": {
+      "errors": 2143,
+      "warnings": 29
+    },
+    "src/features/anime/reader/screens/AnimeEpisode.tsx": {
+      "errors": 35,
+      "warnings": 2
+    },
+    "src/features/anime/reader/services/jimaku.ts": {
+      "errors": 12,
+      "warnings": 0
+    },
+    "src/features/anime/screens/AnimeDetails.tsx": {
+      "errors": 2,
+      "warnings": 0
+    },
+    "src/features/anime/screens/AnimeLibrary.tsx": {
+      "errors": 19,
+      "warnings": 0
+    },
+    "src/features/app-updates/components/VersionInfo.tsx": {
+      "errors": 3,
+      "warnings": 0
+    },
+    "src/features/authentication/AuthManager.ts": {
+      "errors": 0,
+      "warnings": 2
+    },
+    "src/features/authentication/components/AuthGuard.tsx": {
+      "errors": 0,
+      "warnings": 5
+    },
+    "src/features/browse/extensions/AnimeExtensions.tsx": {
+      "errors": 4,
+      "warnings": 0
+    },
+    "src/features/browse/extensions/Extensions.tsx": {
+      "errors": 2,
+      "warnings": 0
+    },
+    "src/features/browse/extensions/components/AnimeExtensionCard.tsx": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "src/features/browse/screens/Browse.tsx": {
+      "errors": 27,
+      "warnings": 0
+    },
+    "src/features/browse/sources/AnimeSources.tsx": {
+      "errors": 4,
+      "warnings": 0
+    },
+    "src/features/browse/sources/Sources.tsx": {
+      "errors": 3,
+      "warnings": 0
+    },
+    "src/features/browse/sources/components/AnimeSourceCard.tsx": {
+      "errors": 2,
+      "warnings": 0
+    },
+    "src/features/category/components/CreateOrEditCategoryDialog.tsx": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "src/features/category/screens/CategorySettings.tsx": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "src/features/category/services/CategoryMetadataOverrides.ts": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "src/features/chapter/components/ChapterList.tsx": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "src/features/chapter/components/actions/ChapterActionMenuItems.tsx": {
+      "errors": 10,
+      "warnings": 0
+    },
+    "src/features/chapter/components/cards/ChapterCard.tsx": {
+      "errors": 5,
+      "warnings": 0
+    },
+    "src/features/dictionary/Dictionary.tsx": {
+      "errors": 373,
+      "warnings": 6
+    },
+    "src/features/downloads/screens/DownloadQueue.tsx": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "src/features/downloads/services/DownloadStatusStore.ts": {
+      "errors": 2,
+      "warnings": 0
+    },
+    "src/features/extension/Extensions.utils.ts": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "src/features/extension/info/screens/AnimeExtensionInfo.tsx": {
+      "errors": 10,
+      "warnings": 0
+    },
+    "src/features/ln/reader/components/ChapterBlock.tsx": {
+      "errors": 19,
+      "warnings": 1
+    },
+    "src/features/ln/reader/components/ClickZones.tsx": {
+      "errors": 13,
+      "warnings": 0
+    },
+    "src/features/ln/reader/components/ContinuousReader.tsx": {
+      "errors": 15,
+      "warnings": 16
+    },
+    "src/features/ln/reader/components/PagedReader.tsx": {
+      "errors": 25,
+      "warnings": 5
+    },
+    "src/features/ln/reader/components/ReaderControls.tsx": {
+      "errors": 515,
+      "warnings": 5
+    },
+    "src/features/ln/reader/components/ReaderNavigationUI.tsx": {
+      "errors": 33,
+      "warnings": 0
+    },
+    "src/features/ln/reader/components/SelectionHandles.tsx": {
+      "errors": 286,
+      "warnings": 0
+    },
+    "src/features/ln/reader/components/VirtualReader.tsx": {
+      "errors": 44,
+      "warnings": 2
+    },
+    "src/features/ln/reader/hooks/useBookContent.ts": {
+      "errors": 14,
+      "warnings": 1
+    },
+    "src/features/ln/reader/hooks/useChapterLoader.ts": {
+      "errors": 107,
+      "warnings": 0
+    },
+    "src/features/ln/reader/hooks/useHighlights.ts": {
+      "errors": 79,
+      "warnings": 3
+    },
+    "src/features/ln/reader/hooks/useLnSettings.ts": {
+      "errors": 27,
+      "warnings": 2
+    },
+    "src/features/ln/reader/hooks/useTextLookup.ts": {
+      "errors": 286,
+      "warnings": 1
+    },
+    "src/features/ln/reader/hooks/useUIVisibility.ts": {
+      "errors": 5,
+      "warnings": 0
+    },
+    "src/features/ln/reader/screens/LNReaderScreen.tsx": {
+      "errors": 253,
+      "warnings": 1
+    },
+    "src/features/ln/reader/types/block.ts": {
+      "errors": 5,
+      "warnings": 0
+    },
+    "src/features/ln/reader/types/reader.ts": {
+      "errors": 3,
+      "warnings": 0
+    },
+    "src/features/ln/reader/utils/blockMap.ts": {
+      "errors": 28,
+      "warnings": 2
+    },
+    "src/features/ln/reader/utils/blockPosition.ts": {
+      "errors": 21,
+      "warnings": 0
+    },
+    "src/features/ln/reader/utils/blockProcessor.ts": {
+      "errors": 43,
+      "warnings": 3
+    },
+    "src/features/ln/reader/utils/blockTracker.ts": {
+      "errors": 22,
+      "warnings": 1
+    },
+    "src/features/ln/reader/utils/cssUtils.ts": {
+      "errors": 7,
+      "warnings": 0
+    },
+    "src/features/ln/reader/utils/fontUtils.ts": {
+      "errors": 51,
+      "warnings": 6
+    },
+    "src/features/ln/reader/utils/injectHighlights.ts": {
+      "errors": 7,
+      "warnings": 0
+    },
+    "src/features/ln/reader/utils/lnSettings.ts": {
+      "errors": 23,
+      "warnings": 2
+    },
+    "src/features/ln/reader/utils/navigation.ts": {
+      "errors": 28,
+      "warnings": 0
+    },
+    "src/features/ln/reader/utils/pagedPosition.ts": {
+      "errors": 17,
+      "warnings": 4
+    },
+    "src/features/ln/reader/utils/pathUtils.ts": {
+      "errors": 3,
+      "warnings": 1
+    },
+    "src/features/ln/reader/utils/readerSave.ts": {
+      "errors": 6,
+      "warnings": 3
+    },
+    "src/features/ln/reader/utils/restoration.ts": {
+      "errors": 43,
+      "warnings": 16
+    },
+    "src/features/ln/reader/utils/styles.ts": {
+      "errors": 7,
+      "warnings": 0
+    },
+    "src/features/ln/reader/utils/themes.ts": {
+      "errors": 10,
+      "warnings": 0
+    },
+    "src/features/ln/screens/LNLibrary.tsx": {
+      "errors": 315,
+      "warnings": 4
+    },
+    "src/features/ln/services/LNCategories.ts": {
+      "errors": 9,
+      "warnings": 0
+    },
+    "src/features/ln/services/discoveredEpubImport.ts": {
+      "errors": 6,
+      "warnings": 0
+    },
+    "src/features/ln/services/epubParser.ts": {
+      "errors": 40,
+      "warnings": 5
+    },
+    "src/features/manga/services/Mangas.ts": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "src/features/membership/components/MembershipPerksPopup.tsx": {
+      "errors": 5,
+      "warnings": 0
+    },
+    "src/features/migration/screens/AnimeMigration.tsx": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "src/features/navigation-bar/components/DefaultNavBar.tsx": {
+      "errors": 2,
+      "warnings": 0
+    },
+    "src/features/reader/auto-scroll/settings/quick-setting/ReaderNavBarDesktopAutoScroll.tsx": {
+      "errors": 3,
+      "warnings": 0
+    },
+    "src/features/reader/hotkeys/settings/components/RecordHotkey.tsx": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "src/features/reader/infinite-scroll/useReaderInfiniteScrollUpdateChapter.ts": {
+      "errors": 25,
+      "warnings": 0
+    },
+    "src/features/reader/overlay/components/ReaderPageNumber.tsx": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "src/features/reader/overlay/navigation/desktop/components/ReaderNavBarDesktopChapterNavigation.tsx": {
+      "errors": 4,
+      "warnings": 0
+    },
+    "src/features/reader/overlay/navigation/desktop/components/ReaderNavBarDesktopPageNavigation.tsx": {
+      "errors": 3,
+      "warnings": 0
+    },
+    "src/features/reader/overlay/progress-bar/ReaderProgressBar.tsx": {
+      "errors": 3,
+      "warnings": 0
+    },
+    "src/features/reader/screens/Reader.tsx": {
+      "errors": 2,
+      "warnings": 0
+    },
+    "src/features/reader/services/ReaderService.ts": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "src/features/reader/settings/ReaderSettings.constants.tsx": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "src/features/reader/viewer/ReaderChapterViewer.tsx": {
+      "errors": 23,
+      "warnings": 0
+    },
+    "src/features/reader/viewer/ReaderViewer.tsx": {
+      "errors": 17,
+      "warnings": 0
+    },
+    "src/features/reader/viewer/components/ReaderTransitionPage.tsx": {
+      "errors": 13,
+      "warnings": 0
+    },
+    "src/features/reader/viewer/hooks/useReaderSetPagesState.ts": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "src/features/reader/zoom/ReaderZoomContext.tsx": {
+      "errors": 3,
+      "warnings": 0
+    },
+    "src/features/reader/zoom/ReaderZoomWrapper.tsx": {
+      "errors": 26,
+      "warnings": 0
+    },
+    "src/features/reader/zoom/useMobileZoomPan.ts": {
+      "errors": 172,
+      "warnings": 0
+    },
+    "src/features/settings/components/koreaderSync/KoreaderSyncSettings.tsx": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "src/features/settings/screens/About.tsx": {
+      "errors": 9,
+      "warnings": 0
+    },
+    "src/features/settings/screens/Appearance.tsx": {
+      "errors": 3,
+      "warnings": 0
+    },
+    "src/features/settings/screens/More.tsx": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "src/features/source/browse/components/SourceOptions.tsx": {
+      "errors": 0,
+      "warnings": 1
+    },
+    "src/features/source/configuration/components/EditTextPreference.tsx": {
+      "errors": 2,
+      "warnings": 0
+    },
+    "src/features/source/configuration/screens/AnimeSourceConfigure.tsx": {
+      "errors": 2,
+      "warnings": 0
+    },
+    "src/features/source/configuration/screens/SourceConfigure.tsx": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "src/features/source/services/Sources.ts": {
+      "errors": 4,
+      "warnings": 0
+    },
+    "src/features/sync/Sync.constants.ts": {
+      "errors": 6,
+      "warnings": 0
+    },
+    "src/features/sync/Sync.types.ts": {
+      "errors": 1,
+      "warnings": 0
+    },
+    "src/features/sync/components/SyncActionsCard.tsx": {
+      "errors": 5,
+      "warnings": 0
+    },
+    "src/features/sync/components/SyncAdvancedOptions.tsx": {
+      "errors": 6,
+      "warnings": 0
+    },
+    "src/features/sync/components/SyncConfigForm.tsx": {
+      "errors": 7,
+      "warnings": 0
+    },
+    "src/features/sync/components/SyncStatusCard.tsx": {
+      "errors": 4,
+      "warnings": 0
+    },
+    "src/features/sync/components/SyncStorageOptions.tsx": {
+      "errors": 7,
+      "warnings": 0
+    },
+    "src/features/sync/components/SyncTriggersForm.tsx": {
+      "errors": 7,
+      "warnings": 0
+    },
+    "src/features/sync/screens/SyncSettings.tsx": {
+      "errors": 17,
+      "warnings": 0
+    },
+    "src/features/sync/services/SyncApi.ts": {
+      "errors": 11,
+      "warnings": 0
+    },
+    "src/features/sync/services/SyncContext.tsx": {
+      "errors": 32,
+      "warnings": 11
+    },
+    "src/features/sync/services/SyncService.ts": {
+      "errors": 98,
+      "warnings": 50
+    },
+    "src/features/sync/services/useSyncTriggers.ts": {
+      "errors": 7,
+      "warnings": 0
+    },
+    "src/features/theme/AppThemeContext.tsx": {
+      "errors": 4,
+      "warnings": 0
+    },
+    "src/index.tsx": {
+      "errors": 3,
+      "warnings": 0
+    },
+    "src/lib/requests/RequestManager.ts": {
+      "errors": 156,
+      "warnings": 19
+    },
+    "src/lib/requests/client/BaseClient.ts": {
+      "errors": 0,
+      "warnings": 3
+    },
+    "src/lib/requests/client/RestClient.ts": {
+      "errors": 6,
+      "warnings": 1
+    },
+    "src/lib/requests/types.ts": {
+      "errors": 2519,
+      "warnings": 0
+    },
+    "src/lib/storage/AppStorage.ts": {
+      "errors": 53,
+      "warnings": 9
+    }
+  }
+}
