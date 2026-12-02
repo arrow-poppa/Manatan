@@ -21,7 +21,7 @@ YomiNinja, Buttercup, and the closed Manatan v6 application) is never copied;
 features inspired by them are re-implemented independently from observed
 behaviour or public API documentation.
 
-Known External Binary & Licensing Risks
+Known External Binary & Licensing Notes
 ---------------------------------------
 1. `manatan-server-public` static library:
    Desktop and workspace Rust builds download the closed-source
@@ -29,9 +29,9 @@ Known External Binary & Licensing Risks
    GitHub release tag. That artifact carries no declared open-source license
    and is not mirrored or vendored by this fork.
 
-2. Planned Android Paddle OCR runtime libraries (Stage 5D):
-   The prebuilt Android native libraries (`libpaddle_ocr.so`, `libomp.so`,
-   `libc++_shared.so`) originate from `Chimahon/chimahon-local-models`, which
-   declares no license and ships no source. They are downloaded only at runtime
-   on user request and are never vendored into this repository or packaged into
-   the APK.
+2. Local OCR runtime & models (Stages 5B / 5D):
+   Desktop and Android local Paddle OCR share the Rust ONNX Runtime (`ort`)
+   engine, using the official ONNX Runtime (`libonnxruntime.so` / desktop
+   releases, MIT licensed). PaddlePaddle ONNX models are Apache-2.0 from pinned
+   Hugging Face revisions; third-party model repos are included only with a
+   permissive license.
