@@ -173,8 +173,9 @@ jobs:
         run: brew install p7zip
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: 1.100.0
           targets: ${{ matrix.target }}
 
       - name: Create Resources Directory
@@ -374,8 +375,9 @@ jobs:
           sdkmanager "platforms;android-29" "platforms;android-26" "build-tools;30.0.3" "ndk;26.1.10909125"
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: 1.100.0
           targets: aarch64-linux-android, armv7-linux-androideabi
 
       - name: Install cargo-apk2
