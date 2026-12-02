@@ -18,7 +18,7 @@ Short record of fork-level product, architecture, and workflow decisions.
 
 ### ADR-03: `feat/*` Branches Without PRs, Merged `--no-ff` into `master`
 - **Date:** 2026-12-02
-- **Decision:** Develop each roadmap stage on a dedicated `feat/<stage>` branch pushed to `origin`, skip GitHub Pull Requests, and merge directly into fork `master` with `git merge --no-ff` once CI is green, reviewed, and approved by the user. Child branches take parent updates by merge, never rebase.
+- **Decision:** Develop each roadmap stage on a dedicated `feat/<stage>` branch pushed to `origin`, skip GitHub Pull Requests, and merge directly into fork `master` with `git merge --no-ff` once CI is green, reviewed, and approved by the user. Child branches take parent updates by merge, never rebase. Stage branches are kept after merging. Short-lived docs-only branches (for example `feat/fork-docs`) are deleted after merging.
 - **Rationale:** Eliminates PR boilerplate in a single-owner/two-agent fork while preserving clean stage-level merge history and keeping stacked child branches valid without history rewrites or force-pushes.
 - **Rejected alternatives:** Squash merges (which orphan stacked child branches and force rebases), direct commits to `master`, and mandatory GitHub PRs for every stage.
 
