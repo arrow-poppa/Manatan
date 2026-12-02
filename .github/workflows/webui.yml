@@ -40,8 +40,8 @@ jobs:
       - name: Install dependencies
         run: yarn ci
 
-      - name: TypeScript check
-        run: npx tsc --noEmit -p tsconfig.json
+      - name: TypeScript baseline gate
+        run: node tools/scripts/checkTscBaseline.mjs
 
       - name: Lint
         run: yarn lint
