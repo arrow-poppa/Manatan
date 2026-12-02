@@ -13,7 +13,8 @@ This repository is the `arrow-poppa/Manatan` fork built on the public MIT Manata
   - Push only the active `feat/<stage>` branch to `origin`.
   - Never force-push or rewrite history.
   - Child branches take parent updates by merge, never rebase.
-  - Pull requests into fork `master` use merge commits (never squash) and require explicit user approval before merging.
+  - Stages are delivered on `feat/<stage>` branches with no pull requests unless the owner explicitly asks.
+  - Merging into `master` happens only on the owner's explicit request, using merge commits (never squash).
 - **Language:** Write all project artifacts in English (code, comments, tests, docs, commits, pull requests, handoffs).
 - **Licensing:**
   - This fork remains MIT.
@@ -21,8 +22,9 @@ This repository is the `arrow-poppa/Manatan` fork built on the public MIT Manata
   - Third-party code is never copied — only re-implemented from behaviour or public API documentation.
   - Never patch or reverse-engineer closed binaries to bypass membership gating.
 - **Secrets:** Never commit, log, or proxy BYOK API keys server-side.
+- **Identity & privacy:** Never expose the owner's personal data. Commit only with the identity already set in repo config (`arrow-poppa <184733469+arrow-poppa@users.noreply.github.com>`), and never put real names, personal emails, or `Signed-off-by` / `Co-authored-by` trailers containing personal data in commits, docs, or comments.
 
 ## Authoritative Docs
 
-- [docs/fork/ROADMAP.md](docs/fork/ROADMAP.md) — Stage roadmap, branches, status, PRs, and CI tracking (L2 integration state).
+- [docs/fork/ROADMAP.md](docs/fork/ROADMAP.md) — Stage roadmap, branches, status, and CI tracking (L2 integration state).
 - [NOTICE](NOTICE) — Attribution, relicensing statements, and recorded binary/licensing risks.

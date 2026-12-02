@@ -4,20 +4,20 @@ Canonical L2 integration state for the `arrow-poppa/Manatan` fork (built on the 
 
 ## Stages
 
-| Stage | Scope | Branch | Base | Status | PR | CI |
-|---|---|---|---|---|---|---|
-| R | v6.3.39 reference survey (read-only REA survey; report kept outside repo) | — | — | Done | — | — |
-| 0 | Fork foundation (CI baseline, Vitest, bug fixes, Linux x64 artifact, docs) | `feat/fork-foundation` | `master` (`f015092`) | PR #1 (draft) | #1 | Pending |
-| 1 | Remove membership / Ko-fi nags | `feat/remove-membership-nags` | Stage 0 | CI green | — | Green |
-| 2 | Per-language settings profiles & device-local secret store | `feat/settings-profiles` | Stage 0 | Pending | — | — |
-| 3 | Multilingual word-boundary lookup parser (WebUI + Rust) | `feat/word-boundary-lookup` | Stage 2 | Pending | — | — |
-| 4 | BYOK AI explanation in dictionary popup | `feat/ai-explanation` | Stage 3 | Pending | — | — |
-| 5A | OCR engine seam & verified model downloader | `feat/ocr-engine-seam` | Stage 3 | Pending | — | — |
-| 5B | Desktop local OCR: shared Paddle engine via ONNX Runtime (`ort`) | `feat/ocr-paddle-desktop` | Stage 5A | Pending | — | — |
-| 5C | Android Gradle + `cargo-ndk` packaging (side-by-side fork APK) | `feat/android-gradle` | Stage 0 | Pending | — | — |
-| 5D | Android local OCR: same Rust Paddle/ONNX engine as 5B, official `libonnxruntime.so` (MIT) packaged via Gradle | `feat/ocr-paddle-android` | Stage 5A + 5B + 5C | Pending | — | — |
-| 5E | Android local OCR (Google ML Kit v2, all 5 scripts) | `feat/ocr-mlkit-android` | Stage 5C | Pending | — | — |
-| 6 | BYOK AI subtitles (HLS extraction + DeepInfra / Groq / OpenRouter / Custom) | `feat/ai-subtitles` | Stage 4 | Pending | — | — |
+| Stage | Scope | Branch | Base | Status | CI |
+|---|---|---|---|---|---|
+| R | v6.3.39 reference survey (read-only REA survey; report kept outside repo) | — | — | Done | — |
+| 0 | Fork foundation (CI baseline, Vitest, bug fixes, Linux x64 artifact, docs) | `feat/fork-foundation` | `master` (`f015092`) | Done (branch `feat/fork-foundation`, CI green) | Green |
+| 1 | Remove membership / Ko-fi nags | `feat/remove-membership-nags` | Stage 0 | CI green | Green |
+| 2 | Per-language settings profiles & device-local secret store | `feat/settings-profiles` | Stage 0 | Pending | — |
+| 3 | Multilingual word-boundary lookup parser (WebUI + Rust) | `feat/word-boundary-lookup` | Stage 2 | Pending | — |
+| 4 | BYOK AI explanation in dictionary popup | `feat/ai-explanation` | Stage 3 | Pending | — |
+| 5A | OCR engine seam & verified model downloader | `feat/ocr-engine-seam` | Stage 3 | Pending | — |
+| 5B | Desktop local OCR: shared Paddle engine via ONNX Runtime (`ort`) | `feat/ocr-paddle-desktop` | Stage 5A | Pending | — |
+| 5C | Android Gradle + `cargo-ndk` packaging (side-by-side fork APK) | `feat/android-gradle` | Stage 0 | Pending | — |
+| 5D | Android local OCR: same Rust Paddle/ONNX engine as 5B, official `libonnxruntime.so` (MIT) packaged via Gradle | `feat/ocr-paddle-android` | Stage 5A + 5B + 5C | Pending | — |
+| 5E | Android local OCR (Google ML Kit v2, all 5 scripts) | `feat/ocr-mlkit-android` | Stage 5C | Pending | — |
+| 6 | BYOK AI subtitles (HLS extraction + DeepInfra / Groq / OpenRouter / Custom) | `feat/ai-subtitles` | Stage 4 | Pending | — |
 
 ## Recorded Risks & Licensing Notes
 
