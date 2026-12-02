@@ -1607,10 +1607,9 @@ pub async fn lookup_handler(
                                 let pos_val = p.get("position")?;
                                 let (position, pattern) = if let Some(n) = pos_val.as_i64() {
                                     (n, String::new())
-                                } else if let Some(s) = pos_val.as_str() {
-                                    (-1, s.to_string())
                                 } else {
-                                    return None;
+                                    let s = pos_val.as_str()?;
+                                    (-1, s.to_string())
                                 };
 
                                 Some(ApiPitchInfo {

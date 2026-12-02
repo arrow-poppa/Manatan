@@ -68,6 +68,15 @@ export type WordAudioSource =
 
 export type WordAudioSourceSelection = WordAudioSource | 'auto';
 
+export type LookupTriggerKey =
+    | 'left-click'
+    | 'right-click'
+    | 'middle-click'
+    | 'shift'
+    | 'control'
+    | 'alt'
+    | 'super';
+
 export interface ServerSettingsData { authUsername?: string; authPassword?: string; }
 
 export interface Settings {
@@ -178,6 +187,8 @@ export interface Settings {
     yomitanLookupNavigationMode: 'tabs' | 'stacked';
     yomitanLookupMaxHistory: number;
     yomitanShowKanjiInNormalLookup: boolean;
+    yomitanLookupTrigger: LookupTriggerKey;
+    textBoxContextMenuHotkeys: string[];
 
 }
 
@@ -356,6 +367,8 @@ export const DEFAULT_SETTINGS: Settings = {
     yomitanLookupNavigationMode: 'stacked',
     yomitanLookupMaxHistory: 10,
     yomitanShowKanjiInNormalLookup: false,
+    yomitanLookupTrigger: 'left-click',
+    textBoxContextMenuHotkeys: ['right-click'],
     deleteModifierKey: 'Alt',
     mergeModifierKey: 'Control',
     site: {

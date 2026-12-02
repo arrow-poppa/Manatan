@@ -2,10 +2,34 @@ name: Rust
 
 on:
   push:
-    branches: [ "master" ]
+    branches:
+      - master
+      - 'feat/**'
+    paths:
+      - 'crates/**'
+      - 'bin/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - 'Makefile'
+      - '.github/workflows/**'
   pull_request:
-    branches: [ "master" ]
+    branches:
+      - master
+    paths:
+      - 'crates/**'
+      - 'bin/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - 'Makefile'
+      - '.github/workflows/**'
+  workflow_dispatch:
   merge_group:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -81,6 +105,11 @@ jobs:
     - uses: Swatinem/rust-cache@v2
       with:
         cache-on-failure: true      
+
+    - name: Install Linux Linker Dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libbz2-dev libfontconfig1-dev libfreetype-dev libsqlite3-dev
 
     - name: Install NASM
       uses: ilammy/setup-nasm@v1

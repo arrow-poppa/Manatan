@@ -38,7 +38,6 @@ import { loadCustomFonts } from '../utils/fontUtils';
 import { getDefaultLnSettings } from '../utils/lnSettings';
 import { VirtualReader } from '../components/VirtualReader';
 import { ReaderControls } from '../components/ReaderControls';
-import { YomitanPopup } from '@/Manatan/components/YomitanPopup';
 import { useSyncOnChapterOpen } from '@/features/sync/services/useSyncTriggers';
 import { Settings } from '@/Manatan/types';
 
@@ -987,8 +986,6 @@ export const LNReaderScreen: React.FC = () => {
                     </List>
                 )}
             </Drawer>
-
-            <YomitanPopup />
 
             <Dialog
                 open={showMigrationDialog}

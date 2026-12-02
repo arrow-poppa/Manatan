@@ -1,7 +1,7 @@
 name: Cleanup Artifacts
 
+# Manual-only in the fork so scheduled runs do not delete fork test artifacts.
 on:
-  schedule:
   workflow_dispatch:
 
 permissions:

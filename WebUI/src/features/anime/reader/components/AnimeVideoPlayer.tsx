@@ -67,6 +67,7 @@ import { useOCR } from '@/Manatan/context/OCRContext.tsx';
 import ManatanLogo from '@/Manatan/assets/manatan_logo.png';
 import { cleanPunctuation, lookupYomitan } from '@/Manatan/utils/api.ts';
 import { buildSentenceFuriganaFromLookup } from '@/Manatan/utils/japaneseFurigana';
+import { mapSentenceFieldValue, needsSentenceFuriganaMapping } from '@/Manatan/utils/sentenceField';
 import { buildScopedCustomCss } from '@/Manatan/utils/customCss';
 import {
     getWordAudioFilename,
@@ -2729,7 +2730,7 @@ export const AnimeVideoPlayer = ({
             const map = settings.ankiFieldMap || {};
             const fields: Record<string, string> = {};
             const sentence = dictionaryContext?.sentence || '';
-            const needsSentenceFurigana = Object.values(map).includes('Sentence Furigana');
+            const needsSentenceFurigana = needsSentenceFuriganaMapping(map);
             const sentenceFurigana = needsSentenceFurigana
                 ? await buildSentenceFuriganaFromLookup(sentence, lookupYomitan, {
                       language: settings.yomitanLanguage,

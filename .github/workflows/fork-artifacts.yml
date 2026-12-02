@@ -1,0 +1,109 @@
+name: Fork Artifacts (Linux x64)
+
+on:
+  push:
+    branches:
+      - 'feat/**'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build_webui:
+    name: Build WebUI (Desktop)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: 'WebUI/package.json'
+          cache: 'yarn'
+          cache-dependency-path: 'WebUI/yarn.lock'
+
+      - name: Build WebUI Assets
+        working-directory: WebUI
+        run: |
+          yarn ci
+          yarn build
+
+      - name: Upload WebUI Assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: fork-webui-assets
+          path: WebUI/build
+          retention-days: 1
+
+  build_linux_amd64:
+    name: Build Manatan Desktop (Linux-amd64)
+    needs: [build_webui]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: v1-nasm-2.16
+          cache-on-failure: false
+
+      - name: Install NASM
+        uses: ilammy/setup-nasm@v1
+
+      - name: Install Linux Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libbz2-dev libfontconfig1-dev libfreetype-dev libglib2.0-dev libgtk-3-dev libappindicator3-dev librsvg2-dev libsqlite3-dev libxdo-dev p7zip-full zip
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: 21
+          distribution: zulu
+
+      - name: Build Embedded JRE Bundle
+        run: |
+          make jlink
+          mkdir -p bin/manatan/resources
+          (cd jre_bundle && zip -r "${{ github.workspace }}/bin/manatan/resources/jre_bundle.zip" .)
+
+      - name: Prepare Desktop Resources
+        run: |
+          make download_natives
+          make download_jar
+
+      - name: Download WebUI Assets
+        uses: actions/download-artifact@v4
+        with:
+          name: fork-webui-assets
+          path: bin/manatan/resources/webui
+
+      - name: Build Binary
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+          CARGO_PROFILE_RELEASE_STRIP: symbols
+        run: |
+          cd bin/manatan
+          cargo build --release --target x86_64-unknown-linux-gnu --features embed-jre
+
+      - name: Package Linux Tarball
+        run: |
+          BINARY_PATH="${{ github.workspace }}/target/x86_64-unknown-linux-gnu/release/manatan"
+          mkdir -p output tar_staging
+          cp "$BINARY_PATH" tar_staging/manatan
+          chmod +x tar_staging/manatan
+          tar -czvf output/manatan-linux-amd64.tar.gz -C tar_staging manatan
+
+      - name: Upload Linux x64 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: manatan-linux-amd64
+          path: output/manatan-linux-amd64.tar.gz
+          retention-days: 14

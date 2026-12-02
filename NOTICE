@@ -1,0 +1,37 @@
+Manatan Fork (`arrow-poppa/Manatan`)
+====================================
+
+License
+-------
+This fork is licensed under the MIT License (see `LICENSE`), preserving upstream
+copyright and attribution to the Manatan and Suwayomi contributors.
+
+Author Relicensing Statement
+----------------------------
+GitHub user `arrow-poppa` licenses under the MIT License, for use in this fork,
+code authored by them (or their coding agents) in their own forks of:
+- Lookitan (e.g., `paddle.rs`, `quad.rs`, `ink.rs`, `models.rs`)
+- Chimahon (fork-specific AI explanation and word-boundary parser code)
+- Fushi (fork-specific AI explanation and parser code)
+- Yomitan (`arrow-poppa/yomitan-byok-ai`, fork-specific BYOK AI explanation code)
+
+Any file ported from those forks carries an origin note. Third-party code from
+upstream projects (including upstream Chimahon, Mihon, Fushi, Yomitan,
+YomiNinja, Buttercup, and the closed Manatan v6 application) is never copied;
+features inspired by them are re-implemented independently from observed
+behaviour or public API documentation.
+
+Known External Binary & Licensing Notes
+---------------------------------------
+1. `manatan-server-public` static library:
+   Desktop and workspace Rust builds download the closed-source
+   `manatan-server-public` static library from KolbyML's unpinned `stable`
+   GitHub release tag. That artifact carries no declared open-source license
+   and is not mirrored or vendored by this fork.
+
+2. Local OCR runtime & models (Stages 5B / 5D):
+   Desktop and Android local Paddle OCR share the Rust ONNX Runtime (`ort`)
+   engine, using the official ONNX Runtime (`libonnxruntime.so` / desktop
+   releases, MIT licensed). PaddlePaddle ONNX models are Apache-2.0 from pinned
+   Hugging Face revisions; third-party model repos are included only with a
+   permissive license.

@@ -5,6 +5,7 @@ import { useOCR } from '@/Manatan/context/OCRContext';
 import { findNotes, addNote, guiBrowse, imageUrlToBase64Webp, logAnkiError } from '@/Manatan/utils/anki';
 import { lookupYomitan } from '@/Manatan/utils/api';
 import { buildSentenceFuriganaFromLookup } from '@/Manatan/utils/japaneseFurigana';
+import { mapSentenceFieldValue, needsSentenceFuriganaMapping } from '@/Manatan/utils/sentenceField';
 import {
     getWordAudioFilename,
     getWordAudioSourceLabel,
@@ -366,10 +367,12 @@ const normalizeTagList = (tags: string[]): string[] =>
 
 const AnkiButtons: React.FC<{
     entry: DictionaryResult;
+    context?: DictionaryViewProps['context'];
     wordAudioSelection: WordAudioSourceSelection;
     wordAudioSelectionKey: string | null;
-}> = ({ entry, wordAudioSelection, wordAudioSelectionKey }) => {
+}> = ({ entry, context, wordAudioSelection, wordAudioSelectionKey }) => {
     const { settings, dictPopup, showAlert } = useOCR();
+    const resolvedContext = context ?? dictPopup.context;
     const [status, setStatus] = useState<'unknown' | 'loading' | 'missing' | 'exists'>('unknown');
     const [existingNoteId, setExistingNoteId] = useState<number | null>(null);
     const [showCropper, setShowCropper] = useState(false);
@@ -441,7 +444,7 @@ const AnkiButtons: React.FC<{
         }
         const map = settings.ankiFieldMap || {};
         const hasImageField = Object.values(map).includes('Image');
-        if (settings.ankiEnableCropper && hasImageField && dictPopup.context?.imgSrc) {
+        if (settings.ankiEnableCropper && hasImageField && resolvedContext?.imgSrc) {
             setShowCropper(true);
         } else {
             const isExists = status === 'exists';
@@ -650,8 +653,8 @@ const AnkiButtons: React.FC<{
                 `;
             }).join('');
         };
-        const sentence = dictPopup.context?.sentence || '';
-        const needsSentenceFurigana = Object.values(map).includes('Sentence Furigana');
+        const sentence = resolvedContext?.sentence || '';
+        const needsSentenceFurigana = needsSentenceFuriganaMapping(map);
         const sentenceFurigana = needsSentenceFurigana
             ? await buildSentenceFuriganaFromLookup(sentence, lookupYomitan, {
                   language: settings.yomitanLanguage,
@@ -700,7 +703,7 @@ const AnkiButtons: React.FC<{
 
         let pictureData;
         const imgField = Object.keys(map).find(k => map[k] === 'Image');
-        if (imgField && dictPopup.context?.imgSrc) {
+        if (imgField && resolvedContext?.imgSrc) {
             if (croppedBase64) {
                 pictureData = {
                     data: croppedBase64.split(';base64,')[1],
@@ -708,7 +711,7 @@ const AnkiButtons: React.FC<{
                     fields: [imgField]
                 };
             } else {
-                const b64 = await imageUrlToBase64Webp(dictPopup.context.imgSrc, settings.ankiImageQuality || 0.92, settings.ankiDownscaleMaxWidth, settings.ankiDownscaleMaxHeight);
+                const b64 = await imageUrlToBase64Webp(resolvedContext.imgSrc, settings.ankiImageQuality || 0.92, settings.ankiDownscaleMaxWidth, settings.ankiDownscaleMaxHeight);
                 if (b64) {
                     pictureData = {
                         data: b64.split(';base64,')[1],
@@ -861,8 +864,8 @@ const AnkiButtons: React.FC<{
 
             {showCropper && createPortal(
                 <CropperModal 
-                    imageSrc={dictPopup.context?.imgSrc || ''}
-                    spreadData={dictPopup.context?.spreadData}
+                    imageSrc={resolvedContext?.imgSrc || ''}
+                    spreadData={resolvedContext?.spreadData}
                     onComplete={onCropperComplete}
                     onCancel={() => setShowCropper(false)}
                     quality={settings.ankiImageQuality || 0.92}
@@ -1384,6 +1387,7 @@ export const DictionaryView: React.FC<DictionaryViewProps> = ({
                                     {settings.ankiConnectEnabled && (
                                         <AnkiButtons
                                             entry={entry}
+                                            context={context}
                                             wordAudioSelection={wordAudioSelection}
                                             wordAudioSelectionKey={wordAudioSelectionKey}
                                         />
