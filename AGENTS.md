@@ -9,12 +9,12 @@ This repository is the `arrow-poppa/Manatan` fork built on the public MIT Manata
   - Allowed locally: reading code, `git`, `gh`, `rg`, `git diff --check`, and `yarn add -D <pkg> --ignore-scripts` inside `WebUI/` when updating `package.json` and `yarn.lock`.
 - **Branches and merges:**
   - Use one `feat/<stage>` branch per roadmap stage.
-  - Never commit to or push directly to `master`.
+  - Never commit work directly on `master`; `master` only receives `--no-ff` merges of reviewed, CI-green branches.
   - Push only the active `feat/<stage>` branch to `origin`.
   - Never force-push or rewrite history.
   - Child branches take parent updates by merge, never rebase.
   - Stages are delivered on `feat/<stage>` branches with no pull requests unless the owner explicitly asks.
-  - Merging into `master` happens only on the owner's explicit request, using merge commits (never squash).
+  - Owner-approved flow: when a branch's CI is green and the review passes, it is merged into `master` with a merge commit (never squash). Stage branches are kept after merging; short-lived docs-only branches are deleted after merging.
 - **Language:** Write all project artifacts in English (code, comments, tests, docs, commits, pull requests, handoffs).
 - **Licensing:**
   - This fork remains MIT.
@@ -24,7 +24,12 @@ This repository is the `arrow-poppa/Manatan` fork built on the public MIT Manata
 - **Secrets:** Never commit, log, or proxy BYOK API keys server-side.
 - **Identity & privacy:** Never expose the owner's personal data. Commit only with the identity already set in repo config (`arrow-poppa <184733469+arrow-poppa@users.noreply.github.com>`), and never put real names, personal emails, or `Signed-off-by` / `Co-authored-by` trailers containing personal data in commits, docs, or comments.
 
-## Authoritative Docs
+## Docs Map
 
-- [docs/fork/ROADMAP.md](docs/fork/ROADMAP.md) — Stage roadmap, branches, status, and CI tracking (L2 integration state).
-- [NOTICE](NOTICE) — Attribution, relicensing statements, and recorded binary/licensing risks.
+- [docs/fork/README.md](docs/fork/README.md) — Start-here index for all fork and upstream documentation.
+- [docs/fork/ARCHITECTURE.md](docs/fork/ARCHITECTURE.md) — Current codebase map, runtime topology, implemented flows, and planned extension points.
+- [docs/fork/DECISIONS.md](docs/fork/DECISIONS.md) — Architecture Decision Records (ADRs) with dates, rationale, and rejected alternatives.
+- [docs/fork/CI.md](docs/fork/CI.md) — GitHub Actions workflows, tsc/ESLint baseline gates, legacy tests, artifacts, and toolchain pinning.
+- [docs/fork/ROADMAP.md](docs/fork/ROADMAP.md) — Stage roadmap, branches, status, and recorded risks (L2 integration state).
+- [NOTICE](NOTICE) — Attribution, relicensing statements, and recorded binary/model licensing notes.
+- Upstream build docs: [docs/build/linux.md](docs/build/linux.md), [docs/build/windows.md](docs/build/windows.md), [docs/build/mac.md](docs/build/mac.md), [docs/build/android.md](docs/build/android.md), [WebUI/BUILDING.md](WebUI/BUILDING.md), [packaging/flatpak/README.md](packaging/flatpak/README.md).

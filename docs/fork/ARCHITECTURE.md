@@ -1,0 +1,108 @@
+# Manatan Fork Architecture
+
+This document describes the **currently implemented** architecture on `master` (grounded in repo-relative paths and line numbers) and clearly separates **planned** extension points from future roadmap stages. Nothing listed under **Planned Extension Points** exists in the codebase yet.
+
+## Repository Map (Implemented)
+
+- **`WebUI/`** — React 19 + Vite 7 + TypeScript 5.9 frontend (`WebUI/package.json`, `WebUI/vite.config.ts`, `WebUI/vitest.config.ts`).
+  - `WebUI/src/Manatan/` — Manatan-specific overlay, OCR manager (`OCRManager.tsx`), dictionary popup (`components/YomitanPopup.tsx`, `components/DictionaryView.tsx`), settings modal (`components/SettingsModal.tsx`), setup wizard (`components/SetupWizard.tsx`), state provider (`context/OCRContext.tsx`), server metadata storage (`services/ServerMetaStorage.ts`), and utilities (`utils/api.ts`, `utils/anki.ts`, `utils/japaneseFurigana.ts`, `utils/sentenceField.ts`, `utils/language.ts`, `utils/lookupTrigger.ts`, `utils/contextMenuTrigger.ts`).
+  - `WebUI/src/features/` — Suwayomi/Manatan feature modules (`anime`, `browse`, `chapter`, `dictionary`, `library`, `ln`, `manga`, `reader`, `settings`, `sync`, `tracker`, etc.).
+- **Rust workspace (`Cargo.toml`)** — Edition 2024, `rust-version = "1.88.0"`, pinned in CI to `1.100.0` via [rust-toolchain.toml](../../rust-toolchain.toml).
+  - `bin/manatan/` — Desktop binary (egui status window or `--headless`), embeds WebUI assets (`FrontendAssets`), `Suwayomi-Server.jar`, and optionally the custom JRE + JogAmp natives (`--features embed-jre`).
+  - `bin/manatan_android/` — Android `cdylib` (`NativeActivity` + optional `--features native_webview` with `WebviewActivity` / `ManatanNative` bridge).
+  - `crates/yomitan-server/` — Local Yomitan dictionary SQLite DB, deinflector, prefix lookup, dictionary management, and word audio proxying.
+  - `crates/ocr-server/` — Google Lens OCR client, bounding-box merging, SQLite result cache (`ocr-cache.db`), and chapter preprocessing jobs.
+  - `crates/audio-server/` — HLS audio clip extraction to WAV for anime sentence audio.
+  - `crates/novel-server/` — Light novel EPUB, metadata, progress, and category persistence (sled DB + static asset serving).
+  - `crates/sync-server/` — Google Drive OAuth sync backend and sled state store.
+- **Closed static library (`manatan-server-public`)** — Referenced in [Cargo.toml](../../Cargo.toml) (`L80`, git rev `c0f1c9696bf8bdacfa3663a5b1d863d0a77fc428`). Downloads prebuilt `libmanatan_server.a` / `manatan_server.lib` at build time from KolbyML's unpinned `stable` release tag and provides the core Suwayomi/anime/manga API router (`build_router_without_cors`).
+- **Suwayomi JAR and embedded JRE** — [Makefile](../../Makefile) downloads `Suwayomi-Server-v2.1.2071.jar` (`L387-393`) and builds a stripped Java 21 runtime via `jlink` (`L368-385`, reused in `.github/workflows/jre.yml` and `.github/workflows/fork-artifacts.yml`).
+- **Android packaging status** — `bin/manatan_android/Cargo.toml` currently targets `kolbyml/cargo-apk2`, whose GitHub repository returns 404 (and upstream `mzdk100/cargo-apk2` does not support `Arm64V8a` or `extra_manifest_elements`). Android builds are currently broken and will be replaced by Gradle + `cargo-ndk` in **Stage 5C (Planned)**.
+
+## Runtime Topology (Implemented)
+
+```mermaid
+flowchart LR
+    WebUI["WebUI (Browser / Android WebView)"]
+    Server["Unified Axum Server<br/>0.0.0.0:4568<br/>Mirrored-origin CORS + credentials, no auth"]
+    Yomitan["yomitan-server<br/>/api/yomitan"]
+    OCR["ocr-server<br/>/api/ocr"]
+    Audio["audio-server<br/>/api/audio"]
+    Novel["novel-server<br/>/api/novel"]
+    Sync["sync-server<br/>/api/sync"]
+    Core["manatan-server-public<br/>merged routes + GraphQL/REST"]
+    Suwayomi["Suwayomi-Server JVM<br/>127.0.0.1:4566"]
+    Anki["AnkiConnect<br/>127.0.0.1:8765"]
+    External["Google Lens / Google Drive / Jimaku"]
+
+    WebUI <-->|"HTTP / WS + static SPA"| Server
+    WebUI -->|"Direct fetch (AnkiConnect / Jimaku)"| Anki
+    WebUI -.->|"Direct fetch (Jimaku subs)"| External
+    Server --> Yomitan
+    Server --> OCR
+    Server --> Audio
+    Server --> Novel
+    Server --> Sync
+    Server --> Core
+    Core <-->|"MANATAN_JAVA_URL"| Suwayomi
+    Audio -->|"HLS playlist fetch (MANATAN_SUWAYOMI_URL)"| Suwayomi
+    OCR -->|"Page image fetch (127.0.0.1:4568)"| Server
+    OCR -->|"Lens HTTPS"| External
+    Sync -->|"Drive OAuth"| External
+```
+
+## Key Flows (Implemented)
+
+### Dictionary Lookup
+- **Client:** `lookupYomitan` (`WebUI/src/Manatan/utils/api.ts:81-102`) calls `GET /api/yomitan/lookup?text=...&index=...&group=...&language=...`.
+  - `index` is a **UTF-8 byte offset** (computed via `TextEncoder`, e.g., `WebUI/src/Manatan/components/TextBox.tsx:561-567`).
+  - `matchLen` returned per term is measured in **characters** (`crates/yomitan-server/src/lookup.rs:171,196-199`, `crates/yomitan-server/src/handlers.rs:1534`).
+- **Server:** `LookupService::search` (`crates/yomitan-server/src/lookup.rs:81-247`) snaps `cursor_offset` to a UTF-8 char boundary, takes up to 24 characters (`L121`), scans prefixes from longest to shortest (`L125-213`), runs language-specific deinflections, and queries `terms` in SQLite. There is **no word-boundary enforcement**.
+- **Caller & language caveats:**
+  - Only the LN reader snaps the tapped offset back to a word start (`WebUI/src/features/ln/reader/hooks/useTextLookup.ts:49-64`). Manga (`WebUI/src/Manatan/components/TextBox.tsx:482-568`) and anime subtitles (`WebUI/src/features/anime/reader/components/AnimeVideoPlayer.tsx:2978`) send the raw tapped offset.
+  - `cleanPunctuation` (`WebUI/src/Manatan/utils/api.ts:327-353`) applies Japanese punctuation normalization regardless of language, and `TextBox.tsx:559` strips newlines (`[\u200B\n\r]+`), which can join adjacent Latin lines.
+  - No-space language lists diverge: TypeScript lists `japanese`, `chinese`, `cantonese`, `thai`, `lao`, `khmer` (`WebUI/src/Manatan/utils/language.ts:3-10`), while Rust `OcrLanguage::prefers_no_space` lists only `Japanese`, `Chinese`, `Cantonese` (`crates/ocr-server/src/language.rs:107-112`).
+- **Shared popup UI:** `DictionaryView` (`WebUI/src/Manatan/components/DictionaryView.tsx:1158`) is shared by `YomitanPopup` (manga + LN, mounted once globally in `WebUI/src/Manatan/OCRManager.tsx:139`), `AnimeVideoPlayer`, and `Dictionary.tsx`.
+
+### OCR
+- **Engine:** `crates/ocr-server` uses Google Lens exclusively via `chrome_lens_ocr::LensClient` (`crates/ocr-server/src/logic.rs:4,427-430`).
+- **Hardcoded language hint:** Even though requests carry `OcrLanguage`, the Lens call hardcodes `Some("jp")` (`crates/ocr-server/src/logic.rs:428`).
+- **Hardcoded loopback image fetch:** `fetch_and_process_internal` rewrites image URLs to `http://127.0.0.1:4568` (`crates/ocr-server/src/logic.rs:524-532`), and proxy/settings lookups also target `http://127.0.0.1:4568` (`L52,109`).
+- **Result & cache keys:** Output is flat `OcrResult { text, tightBoundingBox, isMerged, forcedOrientation }` (`crates/ocr-server/src/logic.rs:158-169`). SQLite persistence (`ocr-cache.db`, `crates/ocr-server/src/state.rs:52-88`) keys entries via `get_cache_key` (`logic.rs:182-218`) as `lang/<language>/<path>` (stripping `sourceId`, with no engine dimension). WebUI's in-memory `ocrCache` (`WebUI/src/Manatan/context/OCRContext.tsx:163`, `WebUI/src/Manatan/components/ImageOverlay.tsx:202`) is keyed only by `img.src`.
+
+### Settings Persistence
+- Settings are a flat `Settings` interface with `DEFAULT_SETTINGS` (`WebUI/src/Manatan/types.ts:79-191,315-433`).
+- `OCRProvider` (`WebUI/src/Manatan/context/OCRContext.tsx:383-437`) hydrates from Suwayomi global metadata key `manatan_settings_v1` (`WebUI/src/Manatan/services/ServerMetaStorage.ts:4,19-51`), migrating legacy `localStorage` key `mangatan_settings_v3` on first load, and writes the full JSON object back on a 300 ms debounce.
+- `normalizeSavedSettings` (`OCRContext.tsx:80-113`) handles legacy field migrations. Nothing is redacted (`jimakuApiKey` is stored in plaintext inside global metadata).
+
+### Anki Export
+- Direct browser `fetch` JSON-RPC calls to AnkiConnect (`WebUI/src/Manatan/utils/anki.ts:34-55`, default `http://127.0.0.1:8765`).
+- Note construction lives in two places:
+  - `AnkiButtons` in `WebUI/src/Manatan/components/DictionaryView.tsx:368-735` (reads `context ?? dictPopup.context`, uses `mapSentenceFieldValue` and `needsSentenceFuriganaMapping`).
+  - `AnimeVideoPlayer` in `WebUI/src/features/anime/reader/components/AnimeVideoPlayer.tsx:2720-2820` (adds video frame capture and HLS sentence audio capture).
+- Shared sentence formatting (`Sentence`, `Sentence Furigana`, `Sentence with Bold Word`, `Sentence Furigana with Bold Word` with ruby-safe bolding) lives in `WebUI/src/Manatan/utils/sentenceField.ts`, paired with `buildSentenceFuriganaFromLookup` in `WebUI/src/Manatan/utils/japaneseFurigana.ts:309-360`.
+
+### Audio Clip Extraction
+- `POST /api/audio/clip` (`crates/audio-server/src/lib.rs:12`, `crates/audio-server/src/handlers.rs:90-217`) fetches HLS playlists from `MANATAN_SUWAYOMI_URL` (default `http://127.0.0.1:4566`, `crates/audio-server/src/state.rs:10-11`).
+- Supports unencrypted HLS streams only (`handlers.rs:167-169`), decodes AAC/ISOMP4 segments via `symphonia` (`crates/audio-server/Cargo.toml:19`), caps clip length at 30 seconds (`MAX_DURATION_SECONDS = 30.0`, `handlers.rs:32`) and 128 segments, and returns 16-bit PCM WAV (`audio/wav`). There is no FFmpeg integration in the public Rust code.
+
+### Router Wiring in Both Binaries
+- **Desktop (`bin/manatan/src/main.rs:1184-1225`):**
+  - Builds `manatan_server_public` state and `build_router_without_cors`.
+  - Instantiates `manatan_ocr_server`, `manatan_yomitan_server`, `manatan_audio_server`, `manatan_sync_server`, `manatan_novel_server`, and `/api/system` (`/version`).
+  - Nests `/api/ocr`, `/api/audio`, `/api/sync`, `/api/novel`, `/api/system`, `/api/yomitan`, merges `manatan_router`, attaches `serve_react_app` fallback, applies `CorsLayer` (`AllowOrigin::mirror_request()`, `allow_credentials(true)`), and binds `0.0.0.0:4568` (`--host`/`MANATAN_HOST`, `--port`/`MANATAN_PORT`).
+- **Android (`bin/manatan_android/src/lib.rs:1240-1288`):**
+  - Instantiates the same five crate routers plus `manatan_router`.
+  - Registers `/api/v1/webview`, `/api/system/version`, `/api/system/download-update`, and `/api/system/install-update`; mounts `/api/sync` and `/api/novel` via `.nest(...)` and `/api/ocr`, `/api/yomitan`, `/api/audio` via `.nest_service(...)`; merges `manatan_router`; attaches `serve_react_app` fallback reading from `WEBUI_DIR`; applies the same `CorsLayer`; and binds `0.0.0.0:4568`.
+- **Individual crate CORS:** `yomitan-server` also applies `CorsLayer::permissive()` (`crates/yomitan-server/src/lib.rs:49`); `novel-server` (`crates/novel-server/src/lib.rs:33-36`) and `sync-server` (`crates/sync-server/src/lib.rs:20-23`) apply `allow_origin(Any)` / `allow_methods(Any)` / `allow_headers(Any)`. Because the server binds `0.0.0.0` with no auth and open CORS, BYOK API keys must never be stored or proxied server-side.
+
+## Planned Extension Points (Not Yet Implemented)
+
+All items below are **planned** roadmap work and do not exist in the current codebase:
+
+- **Profile store (Planned — Stage 2):** Wrap load/save in `WebUI/src/Manatan/context/OCRContext.tsx` using Suwayomi global metadata keys `manatan_profiles_v1` (index + active profile ID), `manatan_profile_settings_v1:<id>` (per-profile settings), and a `manatan_settings_v1` mirror of the active profile for compatibility. Switching applies dictionary enable/priority state via `/api/yomitan/manage` (never `/api/yomitan/reset`).
+- **Device-local `secretStore` (Planned — Stage 2):** `WebUI/src/Manatan/services/secretStore.ts` backed by `localStorage` key `manatan.secrets.v1`. Shared across profiles on the device, excluded from global metadata, sync, backups, and "reset to defaults".
+- **Word-boundary lookup policy (Planned — Stage 3):** Shared `WebUI/src/Manatan/utils/wordBoundary.ts` and optional `resolution` parameter on `LookupParams` (`crates/yomitan-server/src/lookup.rs`) so spaced scripts scan whole words/phrasal entries while CJK/Thai-like scripts keep character scanning.
+- **AI explanation box (Planned — Stage 4):** `WebUI/src/Manatan/ai/` direct-`fetch` BYOK client + context-level state store, rendered as `AiExplanationBox` inside `WebUI/src/Manatan/components/DictionaryView.tsx` before the results list (`~L1321`), matching Manatan's existing popup styling and reaching manga/LN/anime/dictionary from one insertion point.
+- **`OcrEngine` seam & model downloader (Planned — Stage 5A):** Introduce `trait OcrEngine` and an engine registry in `crates/ocr-server` (`create_router(cache_dir, engines)` in both binaries), move Lens behind `LensEngine`, add `engine` to SQLite cache keys (`engine/{id}/lang/{lang}/...`) and WebUI `ocrCache`, expose `GET /engines`, and add a pinned SHA-256-verified downloader. Subsequent local engines plug into this seam: shared Rust Paddle via ONNX Runtime `ort` (Stages 5B desktop / 5D Android), official Google ML Kit v2 on Android (Stage 5E), and MPL-2.0 ScreenAI via `arrow-poppa/screenai_ocr` (Stage 5F).
+- **AI subtitles (Planned — Stage 6):** Add HLS audio chunk extraction job endpoints (`POST/GET/DELETE /api/audio/transcribe-jobs`) in `crates/audio-server` (no API keys sent to the server) plus a WebUI `WebUI/src/Manatan/transcription/` queue with IndexedDB caching and `source: 'ai'` subtitle track injection in `AnimeVideoPlayer`.
