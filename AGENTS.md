@@ -22,7 +22,12 @@ This repository is the `arrow-poppa/Manatan` fork built on the public MIT Manata
   - Never patch or reverse-engineer closed binaries to bypass membership gating.
 - **Secrets:** Never commit, log, or proxy BYOK API keys server-side.
 
-## Authoritative Docs
+## Docs Map
 
-- [docs/fork/ROADMAP.md](docs/fork/ROADMAP.md) — Stage roadmap, branches, status, PRs, and CI tracking (L2 integration state).
-- [NOTICE](NOTICE) — Attribution, relicensing statements, and recorded binary/licensing risks.
+- [docs/fork/README.md](docs/fork/README.md) — Start-here index for all fork and upstream documentation.
+- [docs/fork/ARCHITECTURE.md](docs/fork/ARCHITECTURE.md) — Current codebase map, runtime topology, implemented flows, and planned extension points.
+- [docs/fork/DECISIONS.md](docs/fork/DECISIONS.md) — Architecture Decision Records (ADRs) with dates, rationale, and rejected alternatives.
+- [docs/fork/CI.md](docs/fork/CI.md) — GitHub Actions workflows, tsc/ESLint baseline gates, legacy tests, artifacts, and toolchain pinning.
+- [docs/fork/ROADMAP.md](docs/fork/ROADMAP.md) — Stage roadmap, branches, status, and recorded risks (L2 integration state).
+- [NOTICE](NOTICE) — Attribution, relicensing statements, and recorded binary/model licensing notes.
+- Upstream build docs: [docs/build/linux.md](docs/build/linux.md), [docs/build/windows.md](docs/build/windows.md), [docs/build/mac.md](docs/build/mac.md), [docs/build/android.md](docs/build/android.md), [WebUI/BUILDING.md](WebUI/BUILDING.md), [packaging/flatpak/README.md](packaging/flatpak/README.md).
