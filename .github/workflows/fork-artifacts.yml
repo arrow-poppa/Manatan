@@ -51,7 +51,8 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          cache-on-failure: true
+          key: v1-nasm-2.16
+          cache-on-failure: false
 
       - name: Install NASM
         uses: ilammy/setup-nasm@v1
@@ -59,7 +60,7 @@ jobs:
       - name: Install Linux Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libglib2.0-dev libgtk-3-dev libappindicator3-dev librsvg2-dev libxdo-dev p7zip-full zip
+          sudo apt-get install -y libbz2-dev libfontconfig1-dev libfreetype-dev libglib2.0-dev libgtk-3-dev libappindicator3-dev librsvg2-dev libsqlite3-dev libxdo-dev p7zip-full zip
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
