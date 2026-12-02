@@ -37,7 +37,7 @@ pub async fn run_chapter_job(
 
     let completed_counter = Arc::new(AtomicUsize::new(0));
     let processed_counter = Arc::new(AtomicUsize::new(0));
-    let stream = futures::stream::iter(pages.into_iter());
+    let stream = futures::stream::iter(pages);
 
     // Change from 6 to 2 or 3 for Android stability
     let concurrency_limit = if cfg!(target_os = "android") { 2 } else { 6 };

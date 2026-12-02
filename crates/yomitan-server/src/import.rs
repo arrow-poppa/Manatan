@@ -80,14 +80,13 @@ fn validate_zip_archive<R: Read + std::io::Seek>(zip: &mut ZipArchive<R>) -> Res
             ));
         }
 
-        if compressed_size > 0 {
-            let ratio = size / compressed_size;
-            if ratio > MAX_COMPRESSION_RATIO {
-                return Err(anyhow!(
-                    "Archive entry '{}' looks suspicious (compression ratio {ratio}).",
-                    file.name()
-                ));
-            }
+        if let Some(ratio) = size.checked_div(compressed_size)
+            && ratio > MAX_COMPRESSION_RATIO
+        {
+            return Err(anyhow!(
+                "Archive entry '{}' looks suspicious (compression ratio {ratio}).",
+                file.name()
+            ));
         }
     }
 
