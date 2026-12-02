@@ -1,5 +1,5 @@
 {
-  "totalErrors": 11331,
+  "totalErrors": 11326,
   "totalWarnings": 261,
   "files": {
     "src/App.tsx": {
@@ -424,10 +424,6 @@
     },
     "src/features/manga/services/Mangas.ts": {
       "errors": 1,
-      "warnings": 0
-    },
-    "src/features/membership/components/MembershipPerksPopup.tsx": {
-      "errors": 5,
       "warnings": 0
     },
     "src/features/migration/screens/AnimeMigration.tsx": {
