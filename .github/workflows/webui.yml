@@ -46,8 +46,22 @@ jobs:
       - name: Lint
         run: yarn lint
 
-      - name: Unit tests
+      - name: Unit tests (Vitest)
         run: npx vitest run
+
+      # Legacy upstream tests use node:test with @/ tsconfig aliases and extensionless
+      # TS imports, so raw `node --test --experimental-strip-types` cannot resolve them.
+      # Run them via the existing `tsx` devDependency until migrated to Vitest.
+      - name: Legacy node:test unit tests
+        run: >-
+          npx tsx --test
+          src/Manatan/utils/frequency.test.ts
+          src/Manatan/utils/pitchAccentExport.test.ts
+          src/Manatan/utils/wordAudio.test.ts
+          src/features/ln/services/discoveredEpubImport.test.ts
+          src/features/ln/utils/progressStatus.test.ts
+          src/features/navigation-bar/DefaultNavBar.util.test.ts
+          src/features/navigation-bar/DesktopSideBar.util.test.ts
 
       - name: Build
         run: yarn build

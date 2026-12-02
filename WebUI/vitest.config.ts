@@ -13,7 +13,8 @@ export default defineConfig({
             '**/node_modules/**',
             '**/dist/**',
             '**/build/**',
-            // Legacy upstream tests using node:test rather than Vitest
+            // TODO: migrate these 7 legacy upstream node:test suites to Vitest.
+            // They use @/ aliases / extensionless TS imports and run in webui.yml via `npx tsx --test`.
             'src/Manatan/utils/frequency.test.ts',
             'src/Manatan/utils/pitchAccentExport.test.ts',
             'src/Manatan/utils/wordAudio.test.ts',
