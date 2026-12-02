@@ -1,0 +1,53 @@
+name: WebUI
+
+on:
+  push:
+    branches:
+      - master
+      - 'feat/**'
+    paths:
+      - 'WebUI/**'
+      - '.github/workflows/webui.yml'
+  pull_request:
+    branches:
+      - master
+    paths:
+      - 'WebUI/**'
+      - '.github/workflows/webui.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  webui:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: WebUI
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: 'WebUI/package.json'
+          cache: 'yarn'
+          cache-dependency-path: 'WebUI/yarn.lock'
+
+      - name: Install dependencies
+        run: yarn ci
+
+      - name: TypeScript check
+        run: npx tsc --noEmit -p tsconfig.json
+
+      - name: Lint
+        run: yarn lint
+
+      - name: Unit tests
+        run: npx vitest run
+
+      - name: Build
+        run: yarn build
