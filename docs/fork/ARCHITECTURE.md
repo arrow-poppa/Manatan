@@ -6,7 +6,7 @@ This document describes the **currently implemented** architecture on `master` (
 
 - **`WebUI/`** — React 19 + Vite 7 + TypeScript 5.9 frontend (`WebUI/package.json`, `WebUI/vite.config.ts`, `WebUI/vitest.config.ts`).
   - `WebUI/src/Manatan/` — Manatan-specific overlay, OCR manager (`OCRManager.tsx`), dictionary popup (`components/YomitanPopup.tsx`, `components/DictionaryView.tsx`), settings modal (`components/SettingsModal.tsx`), setup wizard (`components/SetupWizard.tsx`), state provider (`context/OCRContext.tsx`), server metadata storage (`services/ServerMetaStorage.ts`), and utilities (`utils/api.ts`, `utils/anki.ts`, `utils/japaneseFurigana.ts`, `utils/sentenceField.ts`, `utils/language.ts`, `utils/lookupTrigger.ts`, `utils/contextMenuTrigger.ts`).
-  - `WebUI/src/features/` — Suwayomi/Manatan feature modules (`anime`, `browse`, `chapter`, `dictionary`, `library`, `ln`, `manga`, `membership`, `reader`, `settings`, `sync`, `tracker`, etc.).
+  - `WebUI/src/features/` — Suwayomi/Manatan feature modules (`anime`, `browse`, `chapter`, `dictionary`, `library`, `ln`, `manga`, `reader`, `settings`, `sync`, `tracker`, etc.).
 - **Rust workspace (`Cargo.toml`)** — Edition 2024, `rust-version = "1.88.0"`, pinned in CI to `1.100.0` via [rust-toolchain.toml](../../rust-toolchain.toml).
   - `bin/manatan/` — Desktop binary (egui status window or `--headless`), embeds WebUI assets (`FrontendAssets`), `Suwayomi-Server.jar`, and optionally the custom JRE + JogAmp natives (`--features embed-jre`).
   - `bin/manatan_android/` — Android `cdylib` (`NativeActivity` + optional `--features native_webview` with `WebviewActivity` / `ManatanNative` bridge).

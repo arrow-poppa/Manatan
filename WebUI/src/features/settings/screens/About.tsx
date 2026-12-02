@@ -9,8 +9,8 @@
 import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
 import Grid from '@mui/material/GridLegacy';
+import Link from '@mui/material/Link';
 import List from '@mui/material/List';
-import ListItem from '@mui/material/ListItem';
 import ListItemText from '@mui/material/ListItemText';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
@@ -19,8 +19,6 @@ import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import Divider from '@mui/material/Divider';
-import IconButton from '@mui/material/IconButton';
-import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import { requestManager } from '@/lib/requests/RequestManager.ts';
 import { ListItemLink } from '@/base/components/lists/ListItemLink.tsx';
 import { LoadingPlaceholder } from '@/base/components/feedback/LoadingPlaceholder.tsx';
@@ -30,8 +28,6 @@ import { VersionInfo, WebUIVersionInfo } from '@/features/app-updates/components
 import { getErrorMessage } from '@/lib/HelperFunctions.ts';
 import { dateFormatter, epochToDate } from '@/base/utils/DateHelper.ts';
 import { useAppTitle } from '@/features/navigation-bar/hooks/useAppTitle.ts';
-import { makeToast } from '@/base/utils/Toast.ts';
-import { KOFI_URL, MEMBERSHIP_PERKS } from '@/features/membership/Membership.constants.ts';
 
 type Contributor = {
     key: string;
@@ -45,53 +41,12 @@ type ContributorsCache = {
     contributors: Contributor[];
 };
 
-type MembershipTier = {
-    key: string;
-    label: string;
-    backers: string[];
-};
-
 const CONTRIBUTORS_CACHE_KEY = 'manatan:contributors:v1';
 const CONTRIBUTORS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const WEBUI_SINCE_ISO = '2025-12-26T00:00:00Z';
 const MANATAN_REPO_API = 'https://api.github.com/repos/KolbyML/Manatan';
 const WEBUI_REPO_API = 'https://api.github.com/repos/KolbyML/Manatan-WebUI';
 const MAX_GITHUB_PAGES = 10;
-const MEMBERSHIP_TIERS: MembershipTier[] = [
-    { key: 'diamond', label: '💎 Diamond', backers: [] },
-    { key: 'ruby', label: '❤️ Ruby', backers: [] },
-    { key: 'sapphire', label: '🔷 Sapphire', backers: [] },
-    { key: 'emerald', label: '🟢 Emerald', backers: ['Ryohei11', 'Samu'] },
-    { key: 'crystal', label: '✨ Crystal', backers: ['Emelia', 'artgor', 'Enviromath', 'Leighton Woods'] },
-    { key: 'stone', label: '🪨 Stone', backers: ['Helios'] },
-];
-
-const DONATION_ADDRESSES = [
-    {
-        key: 'bitcoin',
-        label: '₿ Bitcoin',
-        ariaLabel: 'Bitcoin',
-        address: 'bc1pzeyspv22h2uq02dnrnj0sj0yspzp9vqeh86rplr0wf4jscez8eks4m3v9e',
-    },
-    {
-        key: 'ethereum',
-        label: 'Ξ Ethereum',
-        ariaLabel: 'Ethereum',
-        address: '0x752df0f140C6DF6c007873843D5af07fEb825559',
-    },
-    {
-        key: 'monero',
-        label: 'ɱ Monero',
-        ariaLabel: 'Monero',
-        address: '84rcyGS5aXseCrhvRzBHMZg86NzN3n5JJBpmJV42wKpKanHAum9Fb9VjoN9sCLoiCn7K2cVufBoZXJ9w9rNsnu5xCwEEB4V',
-    },
-    {
-        key: 'solana',
-        label: '◎ Solana',
-        ariaLabel: 'Solana',
-        address: 'Dr8rsFw4JGBnnPpah8iq6pR6RaH41QYpZYgmpEsoBcMC',
-    },
-];
 
 const parseNextLink = (linkHeader: string | null): string | null => {
     if (!linkHeader) {
@@ -321,13 +276,6 @@ export function About() {
         };
     }, []);
 
-    const copyDonationAddress = (address: string) => {
-        navigator.clipboard
-            .writeText(address)
-            .then(() => makeToast(t('global.label.copied_clipboard'), 'info'))
-            .catch(defaultPromiseErrorHandler('About::copyDonationAddress'));
-    };
-
     let content: ReactNode;
 
     if (loading) {
@@ -372,6 +320,12 @@ export function About() {
                             <Typography variant="body2" color="text.secondary">
                                 The seemless way to immerse in Anime, Manga, Lightnovels, and EPUBs with fast dictionary lookup and Anki workflows.
                             </Typography>
+                            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
+                                This is an unofficial fork:{' '}
+                                <Link href="https://github.com/arrow-poppa/Manatan" target="_blank" rel="noreferrer">
+                                    arrow-poppa/Manatan
+                                </Link>
+                            </Typography>
                         </Box>
                         <Stack direction="row" spacing={1} flexWrap="wrap">
                             <Chip label={`Server ${aboutServer.buildType}`} size="small" variant="outlined" />
@@ -386,64 +340,7 @@ export function About() {
                 </Paper>
 
                 <Grid container spacing={2}>
-                    <Grid item xs={12} md={6}>
-                        <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 2, height: '100%' }}>
-                            <Stack spacing={2}>
-                                <Typography variant="h6">Support Manatan</Typography>
-                                <Typography variant="body2" color="text.secondary">
-                                    Donations help keep Manatan free and support development, hosting, and testing.
-                                </Typography>
-                                <List dense disablePadding>
-                                    <ListItemLink
-                                        to={KOFI_URL}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        sx={{ borderRadius: 1, px: 1, py: 0.75 }}
-                                    >
-                                        <ListItemText primary="Ko-fi" secondary={KOFI_URL} />
-                                    </ListItemLink>
-                                </List>
-                                <Divider />
-                                <Stack spacing={1}>
-                                    <Typography variant="subtitle2">Crypto</Typography>
-                                    <List
-                                        dense
-                                        disablePadding
-                                        sx={{ '& .MuiListItemText-secondary': { wordBreak: 'break-all' } }}
-                                    >
-                                        {DONATION_ADDRESSES.map((entry) => (
-                                            <ListItem
-                                                key={entry.key}
-                                                disableGutters
-                                                secondaryAction={
-                                                    <IconButton
-                                                        edge="end"
-                                                        size="small"
-                                                        aria-label={`Copy ${entry.ariaLabel} address`}
-                                                        onClick={() => copyDonationAddress(entry.address)}
-                                                    >
-                                                        <ContentCopyIcon fontSize="small" />
-                                                    </IconButton>
-                                                }
-                                                sx={{ py: 0.75, pr: 1.5 }}
-                                            >
-                                                <ListItemText primary={entry.label} secondary={entry.address} />
-                                            </ListItem>
-                                        ))}
-                                    </List>
-                                </Stack>
-                                <Divider />
-                                <Stack spacing={1}>
-                                    <Typography variant="subtitle2">Backer perks</Typography>
-                                    <Typography variant="body2" color="text.secondary">
-                                        {MEMBERSHIP_PERKS.join(' · ')}
-                                    </Typography>
-                                </Stack>
-                            </Stack>
-                        </Paper>
-                    </Grid>
-
-                    <Grid item xs={12} md={6}>
+                    <Grid item xs={12}>
                         <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 2, height: '100%' }}>
                             <Stack spacing={2}>
                                 <Typography variant="h6">Contributors</Typography>
@@ -463,32 +360,6 @@ export function About() {
                                         Updated {new Date(contributorsUpdatedAt).toLocaleDateString()}
                                     </Typography>
                                 )}
-                                <Typography variant="body2" color="text.secondary">
-                                    Contributors who make meaningful contributions receive all backer perks.
-                                </Typography>
-                                <Divider />
-                                <Stack spacing={1}>
-                                    <Typography variant="h6">Backers</Typography>
-                                    <Stack spacing={1}>
-                                        {MEMBERSHIP_TIERS.map((tier) => (
-                                            <Box
-                                                key={tier.key}
-                                                sx={{
-                                                    p: 1.25,
-                                                    borderRadius: 1.5,
-                                                    border: '1px solid',
-                                                    borderColor: 'divider',
-                                                    backgroundColor: 'action.hover',
-                                                }}
-                                            >
-                                                <Typography variant="subtitle2">{tier.label}</Typography>
-                                                <Typography variant="caption" color="text.secondary">
-                                                    {tier.backers.length ? tier.backers.join(', ') : 'No backers yet'}
-                                                </Typography>
-                                            </Box>
-                                        ))}
-                                    </Stack>
-                                </Stack>
                             </Stack>
                         </Paper>
                     </Grid>

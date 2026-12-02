@@ -9,11 +9,12 @@ This repository is the `arrow-poppa/Manatan` fork built on the public MIT Manata
   - Allowed locally: reading code, `git`, `gh`, `rg`, `git diff --check`, and `yarn add -D <pkg> --ignore-scripts` inside `WebUI/` when updating `package.json` and `yarn.lock`.
 - **Branches and merges:**
   - Use one `feat/<stage>` branch per roadmap stage.
-  - Never commit to or push directly to `master`.
+  - Never commit work directly on `master`; `master` only receives `--no-ff` merges of reviewed, CI-green branches.
   - Push only the active `feat/<stage>` branch to `origin`.
   - Never force-push or rewrite history.
   - Child branches take parent updates by merge, never rebase.
-  - Pull requests into fork `master` use merge commits (never squash) and require explicit user approval before merging.
+  - Stages are delivered on `feat/<stage>` branches with no pull requests unless the owner explicitly asks.
+  - Owner-approved flow: when a branch's CI is green and the review passes, it is merged into `master` with a merge commit (never squash). Stage branches are kept after merging; short-lived docs-only branches are deleted after merging.
 - **Language:** Write all project artifacts in English (code, comments, tests, docs, commits, pull requests, handoffs).
 - **Licensing:**
   - This fork remains MIT.
@@ -21,6 +22,7 @@ This repository is the `arrow-poppa/Manatan` fork built on the public MIT Manata
   - Third-party code is never copied — only re-implemented from behaviour or public API documentation.
   - Never patch or reverse-engineer closed binaries to bypass membership gating.
 - **Secrets:** Never commit, log, or proxy BYOK API keys server-side.
+- **Identity & privacy:** Never expose the owner's personal data. Commit only with the identity already set in repo config (`arrow-poppa <184733469+arrow-poppa@users.noreply.github.com>`), and never put real names, personal emails, or `Signed-off-by` / `Co-authored-by` trailers containing personal data in commits, docs, or comments.
 
 ## Docs Map
 
