@@ -2,6 +2,7 @@ import { AppStorage, LNMetadata, LNProgress, LNParsedBook, LNReaderSettings } fr
 import { SyncApi } from './SyncApi';
 import { SyncConfig, SyncPayload, MergeResponse, SyncProgress } from '../Sync.types';
 import { profileStore } from '@/Manatan/services/profileStore';
+import { DEFAULT_PROFILE_ID } from '@/Manatan/services/profileStoreLogic';
 import {
     readLegacyLnSettingsFromLocalStorage,
     saveLegacyLnSettingsToLocalStorage,
@@ -29,8 +30,8 @@ async function applySettingsForSync(settings: Record<string, LNReaderSettings> |
     if (!settings) return;
 
     try {
-        const mergedActive = await profileStore.applyProfileLnSettingsFromSync(settings);
-        if (Object.keys(mergedActive).length > 0) {
+        const { mergedActive, activeProfileId } = await profileStore.applyProfileLnSettingsFromSync(settings);
+        if (activeProfileId === DEFAULT_PROFILE_ID && Object.keys(mergedActive).length > 0) {
             saveLegacyLnSettingsToLocalStorage(mergedActive);
         }
     } catch (error) {

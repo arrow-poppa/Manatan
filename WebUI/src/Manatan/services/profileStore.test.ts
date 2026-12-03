@@ -14,11 +14,14 @@ import {
     MANATAN_LN_SETTINGS_META_KEY,
     MANATAN_PROFILES_META_KEY,
     MANATAN_SETTINGS_META_KEY,
+    normalizeProfileRegistry,
     normalizeSavedSettings,
     ProfileRegistry,
     ProfileStoreDeps,
+    SetupWizardError,
     shouldCommitSavedRegistry,
     stripDeviceOnlySettings,
+    unpackProfileLnSettingsFromSync,
 } from '@/Manatan/services/profileStoreLogic';
 import { secretStore } from '@/Manatan/services/secretStore';
 import { DEFAULT_SETTINGS, Settings } from '@/Manatan/types';
@@ -594,31 +597,34 @@ describe('profileStore', () => {
         ]);
     });
 
-    it('waits for an in-flight settings save before transitioning and ignores stale save registries', async () => {
+    it('serializes overlapping saves resolving in reverse order before a switch runs', async () => {
         const gate = createInFlightSaveGate();
-        const order: string[] = [];
+        const events: string[] = [];
 
-        let triggerReject: (() => void) | undefined;
-        const pendingSave = new Promise<void>((resolve) => {
-            triggerReject = resolve;
-        }).then(() => Promise.reject(new Error('network blip')));
+        let finishSaveA: (() => void) | undefined;
+        const saveAPromise = gate.enqueue(async () => {
+            events.push('saveA:start');
+            await new Promise<void>((resolve) => {
+                finishSaveA = resolve;
+            });
+            events.push('saveA:write');
+        });
 
-        gate.track(
-            pendingSave.catch(() => {
-                order.push('save-settled');
-            }),
-        );
+        const saveBPromise = gate.enqueue(async () => {
+            events.push('saveB:start');
+            events.push('saveB:write');
+        });
 
-        const transitionPromise = gate.waitForIdle().then(() => {
-            order.push('transition-started');
+        const switchPromise = gate.waitForIdle().then(() => {
+            events.push('switch:write');
         });
 
         await Promise.resolve();
-        expect(order).toEqual([]);
+        expect(events).toEqual(['saveA:start']);
 
-        triggerReject?.();
-        await transitionPromise;
-        expect(order).toEqual(['save-settled', 'transition-started']);
+        finishSaveA?.();
+        await Promise.all([saveAPromise, saveBPromise, switchPromise]);
+        expect(events).toEqual(['saveA:start', 'saveA:write', 'saveB:start', 'saveB:write', 'switch:write']);
 
         const harness = createHarness({
             initialMeta: {
@@ -632,6 +638,314 @@ describe('profileStore', () => {
         expect(shouldCommitSavedRegistry(hydrated.registry, hydrated.registry, staleUpdated)).toBe(true);
         expect(shouldCommitSavedRegistry(hydrated.registry, switchedRegistry, staleUpdated)).toBe(false);
         expect(shouldCommitSavedRegistry(hydrated.registry, hydrated.registry, hydrated.registry)).toBe(false);
+    });
+
+    it('drops hostile sync keys without polluting Object.prototype', () => {
+        const hostileJson = [
+            '{"profile:__proto__:x":{"lnFontSize":99},',
+            '"profile:constructor:y":{"lnFontSize":88},',
+            '"profile:../bad:z":{"lnFontSize":77},',
+            '"__proto__":{"lnFontSize":66},',
+            '"ja":{"lnFontSize":22}}',
+        ].join('');
+        const hostile = JSON.parse(hostileJson) as Record<string, LNReaderSettings>;
+
+        const result = unpackProfileLnSettingsFromSync(hostile, DEFAULT_PROFILE_ID);
+
+        expect(Object.prototype.hasOwnProperty.call(Object.prototype, 'x')).toBe(false);
+        expect(Object.prototype.hasOwnProperty.call(Object.prototype, 'y')).toBe(false);
+        expect(({} as Record<string, unknown>).x).toBeUndefined();
+        expect(Object.keys(result.byProfile)).toEqual([DEFAULT_PROFILE_ID]);
+        expect(result.byProfile[DEFAULT_PROFILE_ID].ja.lnFontSize).toBe(22);
+    });
+
+    it('enforces registry key ownership and protects shared or default keys on delete', async () => {
+        const malformed = {
+            version: 1,
+            activeProfileId: 'default',
+            profiles: [
+                {
+                    id: 'default',
+                    name: 'Japanese',
+                    language: 'japanese',
+                    settingsKey: MANATAN_SETTINGS_META_KEY,
+                    dictionaryProfileId: 'default',
+                    createdAt: 1,
+                    updatedAt: 1,
+                },
+                {
+                    id: 'evil',
+                    name: 'Evil',
+                    language: 'spanish',
+                    settingsKey: getProfileSettingsMetaKey('default'),
+                    dictionaryProfileId: 'default',
+                    createdAt: 2,
+                    updatedAt: 2,
+                },
+                {
+                    id: 'mirror-hijack',
+                    name: 'Mirror',
+                    language: 'french',
+                    settingsKey: MANATAN_SETTINGS_META_KEY,
+                    dictionaryProfileId: 'shared-dict',
+                    createdAt: 3,
+                    updatedAt: 3,
+                },
+                {
+                    id: 'registry-hijack',
+                    name: 'Registry',
+                    language: 'german',
+                    settingsKey: MANATAN_PROFILES_META_KEY,
+                    dictionaryProfileId: 'shared-dict',
+                    createdAt: 4,
+                    updatedAt: 4,
+                },
+                {
+                    id: 'evil',
+                    name: 'Duplicate',
+                    language: 'korean',
+                    settingsKey: MANATAN_PROFILES_META_KEY,
+                    dictionaryProfileId: 'bad:id',
+                    createdAt: 5,
+                    updatedAt: 5,
+                },
+                {
+                    id: '../escape',
+                    name: 'BadId',
+                    language: 'italian',
+                    settingsKey: MANATAN_PROFILES_META_KEY,
+                    dictionaryProfileId: 'default',
+                    createdAt: 6,
+                    updatedAt: 6,
+                },
+            ],
+        };
+
+        const normalized = normalizeProfileRegistry(malformed, 'japanese', 100);
+        expect(normalized).not.toBeNull();
+        const reg = normalized as ProfileRegistry;
+        expect(reg.profiles.map((p) => p.id)).toEqual(['default', 'evil', 'mirror-hijack', 'registry-hijack']);
+        expect(reg.profiles.find((p) => p.id === 'evil')?.settingsKey).toBe(getProfileSettingsMetaKey('evil'));
+        expect(reg.profiles.find((p) => p.id === 'mirror-hijack')?.settingsKey).toBe(
+            getProfileSettingsMetaKey('mirror-hijack'),
+        );
+        expect(reg.profiles.find((p) => p.id === 'registry-hijack')?.settingsKey).toBe(
+            getProfileSettingsMetaKey('registry-hijack'),
+        );
+
+        const harness = createHarness({
+            initialMeta: {
+                [MANATAN_PROFILES_META_KEY]: reg,
+                [MANATAN_SETTINGS_META_KEY]: { yomitanLanguage: 'japanese' },
+                [getProfileSettingsMetaKey('default')]: { yomitanLanguage: 'japanese' },
+                [getProfileDictionariesMetaKey('default')]: buildDictionaryStateSnapshot([]),
+                [getProfileSettingsMetaKey('evil')]: { yomitanLanguage: 'spanish' },
+                [getProfileSettingsMetaKey('mirror-hijack')]: { yomitanLanguage: 'french' },
+                [getProfileDictionariesMetaKey('shared-dict')]: buildDictionaryStateSnapshot([]),
+            },
+        });
+
+        const hydrated = await harness.store.hydrate();
+
+        // Deleting evil (which referenced default's dictionaryProfileId) must NOT delete default's dictionary key.
+        const afterEvil = await harness.store.deleteProfile(hydrated.registry, hydrated.settings, 'evil');
+        expect(harness.meta.has(getProfileDictionariesMetaKey('default'))).toBe(true);
+        expect(harness.meta.has(getProfileSettingsMetaKey('default'))).toBe(true);
+        expect(harness.meta.has(getProfileSettingsMetaKey('evil'))).toBe(false);
+
+        // Deleting mirror-hijack (sharing shared-dict with registry-hijack) must NOT delete shared-dict.
+        await harness.store.deleteProfile(afterEvil.registry, afterEvil.settings, 'mirror-hijack');
+        expect(harness.meta.has(getProfileDictionariesMetaKey('shared-dict'))).toBe(true);
+        expect(harness.meta.has(MANATAN_SETTINGS_META_KEY)).toBe(true);
+        expect(harness.meta.has(MANATAN_PROFILES_META_KEY)).toBe(true);
+    });
+
+    it('rolls back wizard profile creation on install, toggle, or snapshot failure', async () => {
+        // 1. Failure during install after switching from a non-default profile ('french').
+        const failInstallHarness = createHarness({
+            initialMeta: {
+                [MANATAN_SETTINGS_META_KEY]: { yomitanLanguage: 'japanese' },
+            },
+            initialDictionaries: [{ id: 1, name: 'JMdict', priority: 0, enabled: true }],
+            installImpl: async () => ({ status: 'error', message: 'Download failed' }),
+        });
+        const h1 = await failInstallHarness.store.hydrate();
+        const french = await failInstallHarness.store.createProfile(h1.registry, h1.settings, {
+            name: 'French',
+            language: 'french',
+        });
+
+        await expect(
+            failInstallHarness.store.applySetupWizardLanguage(french.registry, french.settings, {
+                language: 'spanish',
+                initialLanguage: 'french',
+                isFirstRun: false,
+                enableBuiltIn: true,
+            }),
+        ).rejects.toThrow('Download failed');
+
+        const regAfterInstallFail = JSON.parse(
+            failInstallHarness.meta.get(MANATAN_PROFILES_META_KEY) ?? '{}',
+        ) as ProfileRegistry;
+        expect(regAfterInstallFail.activeProfileId).toBe('french');
+        expect(regAfterInstallFail.profiles.map((p) => p.id)).toEqual(['default', 'french']);
+
+        // 2. Failure during Toggle after install succeeded.
+        let toggleCount = 0;
+        const failToggleHarness = createHarness({
+            initialMeta: {
+                [MANATAN_SETTINGS_META_KEY]: { yomitanLanguage: 'japanese' },
+            },
+            initialDictionaries: [
+                { id: 1, name: 'JMdict', priority: 0, enabled: true },
+                { id: 2, name: 'Kanjidic', priority: 1, enabled: true },
+            ],
+            manageImpl: async (action, payload) => {
+                if (action === 'Toggle') {
+                    toggleCount += 1;
+                    if (toggleCount === 2) {
+                        return { status: 'error', message: 'Toggle failed mid-way' };
+                    }
+                }
+                if (action === 'Toggle' && 'id' in payload) {
+                    const target = failToggleHarness.dictionaries.find((d) => d.id === payload.id);
+                    if (target) {
+                        target.enabled = payload.enabled;
+                    }
+                }
+                return { status: 'ok' };
+            },
+        });
+        const h2 = await failToggleHarness.store.hydrate();
+        await expect(
+            failToggleHarness.store.applySetupWizardLanguage(h2.registry, h2.settings, {
+                language: 'spanish',
+                initialLanguage: 'japanese',
+                isFirstRun: false,
+                enableBuiltIn: true,
+            }),
+        ).rejects.toThrow('Toggle failed mid-way');
+
+        const regAfterToggleFail = JSON.parse(
+            failToggleHarness.meta.get(MANATAN_PROFILES_META_KEY) ?? '{}',
+        ) as ProfileRegistry;
+        expect(regAfterToggleFail.activeProfileId).toBe(DEFAULT_PROFILE_ID);
+        expect(regAfterToggleFail.profiles.map((p) => p.id)).toEqual([DEFAULT_PROFILE_ID]);
+
+        // 3. Failure during snapshot (and rollback failure signals needsRehydrate).
+        let failSnapshotOnce = true;
+        const failRollbackHarness = createHarness({
+            initialMeta: {
+                [MANATAN_SETTINGS_META_KEY]: { yomitanLanguage: 'japanese' },
+            },
+            initialDictionaries: [{ id: 1, name: 'JMdict', priority: 0, enabled: true }],
+            onSetMeta: (key) => {
+                if (failSnapshotOnce && key === getProfileDictionariesMetaKey('spanish')) {
+                    failSnapshotOnce = false;
+                    throw new Error('Snapshot write failed');
+                }
+                if (!failSnapshotOnce && key === MANATAN_PROFILES_META_KEY) {
+                    throw new Error('Rollback write failed');
+                }
+            },
+        });
+        const h3 = await failRollbackHarness.store.hydrate();
+        let caught: unknown;
+        try {
+            await failRollbackHarness.store.applySetupWizardLanguage(h3.registry, h3.settings, {
+                language: 'spanish',
+                initialLanguage: 'japanese',
+                isFirstRun: false,
+                enableBuiltIn: true,
+            });
+        } catch (err) {
+            caught = err;
+        }
+        expect(caught).toBeInstanceOf(SetupWizardError);
+        expect((caught as SetupWizardError).needsRehydrate).toBe(true);
+    });
+
+    it('does not attribute the active profile LN mirror to default during sync', async () => {
+        const harness = createHarness({
+            initialMeta: {
+                [MANATAN_SETTINGS_META_KEY]: { yomitanLanguage: 'japanese' },
+                [MANATAN_LN_SETTINGS_META_KEY]: {
+                    ja: { lnFontSize: 20 },
+                },
+            },
+        });
+
+        const hydrated = await harness.store.hydrate();
+        const spanish = await harness.store.createProfile(hydrated.registry, hydrated.settings, {
+            name: 'Spanish',
+            language: 'spanish',
+        });
+
+        await harness.store.saveProfileLnSettings('spanish', spanish.registry.activeProfileId, {
+            es: { ...getDefaultLnSettings(), lnFontSize: 28 },
+        });
+
+        const packed = await harness.store.loadAllProfileLnSettingsForSync({});
+        expect(packed['profile:default:ja'].lnFontSize).toBe(20);
+        expect(packed['profile:default:es']).toBeUndefined();
+        expect(packed['profile:spanish:es'].lnFontSize).toBe(28);
+        expect(packed.es.lnFontSize).toBe(28);
+    });
+
+    it('aborts switch before writing mirror or registry if target has saved dicts and read returns null', async () => {
+        let returnNullDicts = false;
+        const harness = createHarness({
+            initialMeta: {
+                [MANATAN_SETTINGS_META_KEY]: { yomitanLanguage: 'japanese', ankiDeck: 'JP::Deck' },
+            },
+            initialDictionaries: [{ id: 1, name: 'JMdict', priority: 0, enabled: true }],
+        });
+
+        const hydrated = await harness.store.hydrate();
+        const created = await harness.store.createProfile(hydrated.registry, hydrated.settings, {
+            name: 'Spanish',
+            language: 'spanish',
+            switchToNew: false,
+        });
+        harness.meta.set(
+            getProfileDictionariesMetaKey('spanish'),
+            JSON.stringify(buildDictionaryStateSnapshot([{ id: 1, name: 'JMdict', priority: 0, enabled: false }])),
+        );
+
+        const storeWithNullDicts = createProfileStore({
+            getMetaMap: async () => Object.fromEntries(harness.meta.entries()),
+            getMetaJson: async <T>(key: string, fallback: T): Promise<T> => {
+                const raw = harness.meta.get(key);
+                return raw ? (JSON.parse(raw) as T) : fallback;
+            },
+            setMetaJson: async <T>(key: string, value: T): Promise<void> => {
+                harness.callLog.push(`setMeta:${key}`);
+                harness.meta.set(key, JSON.stringify(value));
+            },
+            deleteMeta: async (key: string) => {
+                harness.meta.delete(key);
+            },
+            getDictionaries: async () => (returnNullDicts ? null : harness.dictionaries),
+            manageDictionary: harness.manageMock as ProfileStoreDeps['manageDictionary'],
+            readDeviceSettings: () => ({}),
+            writeDeviceSettings: () => {},
+            getDefaultSettings: () => ({ ...DEFAULT_SETTINGS, mobileMode: false }),
+            normalizeSavedSettings,
+            now: () => 1_700_000_005_000,
+        });
+
+        returnNullDicts = true;
+        harness.callLog.length = 0;
+
+        await expect(storeWithNullDicts.switchProfile(created.registry, created.settings, 'spanish')).rejects.toThrow(
+            'Failed to read installed dictionaries',
+        );
+
+        // Neither mirror nor registry was written.
+        expect(harness.callLog).not.toContain(`setMeta:${MANATAN_SETTINGS_META_KEY}`);
+        expect(harness.callLog).not.toContain(`setMeta:${MANATAN_PROFILES_META_KEY}`);
+        const regAfter = JSON.parse(harness.meta.get(MANATAN_PROFILES_META_KEY) ?? '{}') as ProfileRegistry;
+        expect(regAfter.activeProfileId).toBe(DEFAULT_PROFILE_ID);
     });
 
     it('isolates device-local secrets from profile JSON, global-meta writes, mirror, and sync', async () => {
