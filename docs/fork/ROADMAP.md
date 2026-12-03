@@ -9,7 +9,7 @@ Canonical L2 integration state for the `arrow-poppa/Manatan` fork (built on the 
 | R | v6.3.39 reference survey (read-only REA survey; report kept outside repo) | — | — | Done | — |
 | 0 | Fork foundation (CI baseline, Vitest, bug fixes, Linux x64 artifact, docs) | `feat/fork-foundation` | `master` (`f015092`) | Done (branch `feat/fork-foundation`, CI green) | Green |
 | 1 | Remove membership / Ko-fi nags | `feat/remove-membership-nags` | Stage 0 | Done (branch `feat/remove-membership-nags`, CI green) | Green |
-| 2 | Per-language settings profiles & device-local secret store | `feat/settings-profiles` | Stage 0 | In Progress | — |
+| 2 | Per-language settings profiles & device-local secret store | `feat/settings-profiles` | Stage 0 | Done (branch `feat/settings-profiles`, CI green) | Green |
 | 3 | Multilingual word-boundary lookup parser (WebUI + Rust) | `feat/word-boundary-lookup` | Stage 2 | Pending | — |
 | 4 | BYOK AI explanation in dictionary popup | `feat/ai-explanation` | Stage 3 | Pending | — |
 | 5A | OCR engine seam & verified model downloader | `feat/ocr-engine-seam` | Stage 3 | Pending | — |
