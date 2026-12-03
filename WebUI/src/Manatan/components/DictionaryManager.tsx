@@ -3,7 +3,7 @@ import { getDictionaries, manageDictionary, DictionaryMeta } from '@/Manatan/uti
 import { useOCR } from '@/Manatan/context/OCRContext';
 
 export const DictionaryManager: React.FC<{ onImportClick: () => void }> = ({ onImportClick }) => {
-    const { showConfirm, showProgress, closeDialog } = useOCR();
+    const { showConfirm, showProgress, closeDialog, syncActiveProfileDictionaries } = useOCR();
     const [dicts, setDicts] = useState<DictionaryMeta[]>([]);
     const [loading, setLoading] = useState(false);
 
@@ -22,6 +22,7 @@ export const DictionaryManager: React.FC<{ onImportClick: () => void }> = ({ onI
 
     const handleToggle = async (id: number, current: boolean) => {
         await manageDictionary('Toggle', { id, enabled: !current });
+        await syncActiveProfileDictionaries();
         refresh();
     };
 
@@ -29,6 +30,7 @@ export const DictionaryManager: React.FC<{ onImportClick: () => void }> = ({ onI
         showConfirm('Delete Dictionary?', `Are you sure you want to delete "${name}"?`, async () => {
             showProgress('Deleting...');
             await manageDictionary('Delete', { id });
+            await syncActiveProfileDictionaries();
             await refresh();
             closeDialog();
         });
@@ -47,6 +49,7 @@ export const DictionaryManager: React.FC<{ onImportClick: () => void }> = ({ onI
 
         const idOrder = newDicts.map(d => d.id);
         await manageDictionary('Reorder', { order: idOrder });
+        await syncActiveProfileDictionaries();
         refresh(); 
     };
 
