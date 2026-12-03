@@ -406,30 +406,31 @@ export class SyncService {
             onProgress?.({ phase: 'applying', message: 'Applying book metadata...' });
             const entries = Object.entries(payload.lnMetadata);
             
-            // Collect all language settings from downloaded metadata
-            const allDownloadedSettings: Record<string, LNReaderSettings> = {};
+            // Collect all language settings from downloaded metadata (null-proto map to prevent pollution)
+            const allDownloadedSettings: Record<string, LNReaderSettings> = Object.create(null);
             
             for (let i = 0; i < entries.length; i++) {
                 const [bookId, metadata] = entries[i];
                 await AppStorage.lnMetadata.setItem(bookId, metadata);
                 
-                // Collect language settings for localStorage
+                // Collect language settings from remote metadata only
                 const settings = metadata.languageSettings || metadata.language_settings;
                 if (settings) {
                     for (const [lang, lnSettings] of Object.entries(settings)) {
                         // Only keep the latest version for each language (first wins since we iterate sequentially)
-                        if (!allDownloadedSettings[lang]) {
+                        if (!Object.prototype.hasOwnProperty.call(allDownloadedSettings, lang)) {
                             allDownloadedSettings[lang] = lnSettings;
                         }
                     }
                 }
             }
             
-            // Apply downloaded settings to server metadata (merging with existing persisted values)
-            const existingPersistedSettings = await getSettingsForSync();
-            const mergedSettings = { ...existingPersistedSettings, ...allDownloadedSettings };
-            await applySettingsForSync(mergedSettings);
-            console.log('[SYNC] Applied language settings to persisted metadata:', Object.keys(mergedSettings));
+            // Pass remote LN settings directly so provenance classification sees remote keys only
+            await applySettingsForSync(allDownloadedSettings);
+            console.log(
+                '[SYNC] Applied remote language settings to persisted metadata:',
+                Object.keys(allDownloadedSettings),
+            );
         }
 
         // Apply content

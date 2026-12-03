@@ -7,6 +7,7 @@ import {
     createProfileStore,
     DEFAULT_PROFILE_ID,
     getProfileLnSettingsMetaKey,
+    MANATAN_LN_SETTINGS_META_KEY,
     MANATAN_PROFILES_META_KEY,
     normalizeSavedSettings,
     ProfileRegistry,
@@ -76,7 +77,64 @@ const buildTestStore = (): ProfileStore =>
         now: () => 1_700_000_000_000,
     });
 
-describe('SyncService LN profile merge', () => {
+const makeRegistry = (activeProfileId: string): ProfileRegistry => ({
+    version: 1,
+    activeProfileId,
+    profiles: [
+        {
+            id: DEFAULT_PROFILE_ID,
+            name: 'Japanese',
+            language: 'japanese',
+            settingsKey: 'manatan_profile_settings_v1:default',
+            dictionaryProfileId: DEFAULT_PROFILE_ID,
+            createdAt: 1,
+            updatedAt: 1,
+        },
+        {
+            id: 'spanish',
+            name: 'Spanish',
+            language: 'spanish',
+            settingsKey: 'manatan_profile_settings_v1:spanish',
+            dictionaryProfileId: 'spanish',
+            createdAt: 2,
+            updatedAt: 2,
+        },
+    ],
+});
+
+const makePayload = (languageSettings: Record<string, LNReaderSettings>): SyncPayload => ({
+    schemaVersion: 1,
+    deviceId: 'remote-device',
+    lastModified: Date.now(),
+    lnProgress: {},
+    lnMetadata: {
+        book1: {
+            id: 'book1',
+            title: 'Book 1',
+            author: 'Author',
+            addedAt: 1,
+            isProcessing: false,
+            isError: false,
+            stats: { chapterLengths: [], totalLength: 0, blockMaps: [] },
+            chapterCount: 1,
+            toc: [],
+            hasProgress: false,
+            categoryIds: [],
+            languageSettings,
+        },
+    },
+    lnCategories: {},
+    lnCategoryMetadata: {},
+});
+
+const metadataOnlyConfig = {
+    lnProgress: false,
+    lnMetadata: true,
+    lnContent: false,
+    lnFiles: false,
+} as unknown as SyncConfig;
+
+describe('SyncService LN profile merge provenance', () => {
     beforeEach(() => {
         window.localStorage.clear();
         mockState.meta.clear();
@@ -84,33 +142,8 @@ describe('SyncService LN profile merge', () => {
         mockState.store = buildTestStore();
     });
 
-    it('prevents cross-profile contamination when device A (spanish) syncs to device B (default)', async () => {
-        // Device A has spanish active and both profiles have a "ja" entry with different font sizes.
-        const registryA: ProfileRegistry = {
-            version: 1,
-            activeProfileId: 'spanish',
-            profiles: [
-                {
-                    id: DEFAULT_PROFILE_ID,
-                    name: 'Japanese',
-                    language: 'japanese',
-                    settingsKey: 'manatan_profile_settings_v1:default',
-                    dictionaryProfileId: DEFAULT_PROFILE_ID,
-                    createdAt: 1,
-                    updatedAt: 1,
-                },
-                {
-                    id: 'spanish',
-                    name: 'Spanish',
-                    language: 'spanish',
-                    settingsKey: 'manatan_profile_settings_v1:spanish',
-                    dictionaryProfileId: 'spanish',
-                    createdAt: 2,
-                    updatedAt: 2,
-                },
-            ],
-        };
-        mockState.meta.set(MANATAN_PROFILES_META_KEY, JSON.stringify(registryA));
+    it('modern round trip: device A (spanish) packs and device B (default) unpacks without contamination', async () => {
+        mockState.meta.set(MANATAN_PROFILES_META_KEY, JSON.stringify(makeRegistry('spanish')));
         mockState.meta.set(
             getProfileLnSettingsMetaKey(DEFAULT_PROFILE_ID),
             JSON.stringify({ ja: { ...getDefaultLnSettings(), lnFontSize: 19 } }),
@@ -128,132 +161,50 @@ describe('SyncService LN profile merge', () => {
             throw new Error('Test profileStore not initialized');
         }
         const packedFromA = await storeA.loadAllProfileLnSettingsForSync({});
-        // Plain keys from device A come from Spanish (A's active profile).
         expect(packedFromA.ja.lnFontSize).toBe(31);
         expect(packedFromA.es.lnFontSize).toBe(25);
 
-        // Device B has default (Japanese) active and unpacks A's payload via SyncService.
         mockState.meta.clear();
-        const registryB: ProfileRegistry = { ...registryA, activeProfileId: DEFAULT_PROFILE_ID };
-        mockState.meta.set(MANATAN_PROFILES_META_KEY, JSON.stringify(registryB));
+        mockState.meta.set(MANATAN_PROFILES_META_KEY, JSON.stringify(makeRegistry(DEFAULT_PROFILE_ID)));
         mockState.meta.set(
             getProfileLnSettingsMetaKey(DEFAULT_PROFILE_ID),
             JSON.stringify({ ja: { ...getDefaultLnSettings(), lnFontSize: 19 } }),
         );
 
-        const payload: SyncPayload = {
-            schemaVersion: 1,
-            deviceId: 'device-a',
-            lastModified: Date.now(),
-            lnProgress: {},
-            lnMetadata: {
-                book1: {
-                    id: 'book1',
-                    title: 'Book 1',
-                    author: 'Author',
-                    addedAt: 1,
-                    isProcessing: false,
-                    isError: false,
-                    stats: { chapterLengths: [], totalLength: 0, blockMaps: [] },
-                    chapterCount: 1,
-                    toc: [],
-                    hasProgress: false,
-                    categoryIds: [],
-                    languageSettings: packedFromA,
-                },
-            },
-            lnCategories: {},
-            lnCategoryMetadata: {},
-        };
+        await SyncService.applyMergedData(makePayload(packedFromA), metadataOnlyConfig);
 
-        const config = {
-            lnProgress: false,
-            lnMetadata: true,
-            lnContent: false,
-            lnFiles: false,
-        } as unknown as SyncConfig;
-
-        await SyncService.applyMergedData(payload, config);
-
-        // Device B's default (Japanese) profile keeps 19 and does NOT gain Spanish's 31 or es entry.
         const storedDefault = JSON.parse(
             mockState.meta.get(getProfileLnSettingsMetaKey(DEFAULT_PROFILE_ID)) ?? '{}',
         ) as Record<string, LNReaderSettings>;
-        expect(storedDefault.ja.lnFontSize).toBe(19);
-        expect(storedDefault.es).toBeUndefined();
-
-        // Spanish's entries land strictly under spanish.
         const storedSpanishRaw = mockState.meta.get(getProfileLnSettingsMetaKey('spanish')) ?? '{}';
         const storedSpanish = JSON.parse(storedSpanishRaw) as Record<string, LNReaderSettings>;
+
+        expect(storedDefault.ja.lnFontSize).toBe(19);
+        expect(storedDefault.es).toBeUndefined();
         expect(storedSpanish.ja.lnFontSize).toBe(31);
         expect(storedSpanish.es.lnFontSize).toBe(25);
     });
 
-    it('attributes a plain-only remote edit to default only, even when another profile is active', async () => {
-        const registry: ProfileRegistry = {
-            version: 1,
-            activeProfileId: 'spanish',
-            profiles: [
-                {
-                    id: DEFAULT_PROFILE_ID,
-                    name: 'Japanese',
-                    language: 'japanese',
-                    settingsKey: 'manatan_profile_settings_v1:default',
-                    dictionaryProfileId: DEFAULT_PROFILE_ID,
-                    createdAt: 1,
-                    updatedAt: 1,
-                },
-                {
-                    id: 'spanish',
-                    name: 'Spanish',
-                    language: 'spanish',
-                    settingsKey: 'manatan_profile_settings_v1:spanish',
-                    dictionaryProfileId: 'spanish',
-                    createdAt: 2,
-                    updatedAt: 2,
-                },
-            ],
-        };
-        mockState.meta.set(MANATAN_PROFILES_META_KEY, JSON.stringify(registry));
+    it('ignores all plain keys in a modern remote payload even if plain equals or differs from a profile', async () => {
+        mockState.meta.set(MANATAN_PROFILES_META_KEY, JSON.stringify(makeRegistry(DEFAULT_PROFILE_ID)));
+        mockState.meta.set(
+            getProfileLnSettingsMetaKey(DEFAULT_PROFILE_ID),
+            JSON.stringify({ ja: { ...getDefaultLnSettings(), lnFontSize: 18 } }),
+        );
+        // Stale local plain alias must never be imported.
+        mockState.meta.set(
+            MANATAN_LN_SETTINGS_META_KEY,
+            JSON.stringify({ ja: { ...getDefaultLnSettings(), lnFontSize: 99 } }),
+        );
 
-        const payload: SyncPayload = {
-            schemaVersion: 1,
-            deviceId: 'older-client',
-            lastModified: Date.now(),
-            lnProgress: {},
-            lnMetadata: {
-                book1: {
-                    id: 'book1',
-                    title: 'Book 1',
-                    author: 'Author',
-                    addedAt: 1,
-                    isProcessing: false,
-                    isError: false,
-                    stats: { chapterLengths: [], totalLength: 0, blockMaps: [] },
-                    chapterCount: 1,
-                    toc: [],
-                    hasProgress: false,
-                    categoryIds: [],
-                    languageSettings: {
-                        'profile:default:ja': { ...getDefaultLnSettings(), lnFontSize: 18 },
-                        'profile:spanish:ja': { ...getDefaultLnSettings(), lnFontSize: 22 },
-                        // Plain entry differs from every namespaced profile -> older plain-only client edit.
-                        ja: { ...getDefaultLnSettings(), lnFontSize: 30 },
-                    },
-                },
-            },
-            lnCategories: {},
-            lnCategoryMetadata: {},
-        };
+        const remotePayload = makePayload({
+            'profile:default:ja': { ...getDefaultLnSettings(), lnFontSize: 18 },
+            'profile:spanish:ja': { ...getDefaultLnSettings(), lnFontSize: 26 },
+            ja: { ...getDefaultLnSettings(), lnFontSize: 26 },
+            fr: { ...getDefaultLnSettings(), lnFontSize: 40 },
+        });
 
-        const config = {
-            lnProgress: false,
-            lnMetadata: true,
-            lnContent: false,
-            lnFiles: false,
-        } as unknown as SyncConfig;
-
-        await SyncService.applyMergedData(payload, config);
+        await SyncService.applyMergedData(remotePayload, metadataOnlyConfig);
 
         const storedDefault = JSON.parse(
             mockState.meta.get(getProfileLnSettingsMetaKey(DEFAULT_PROFILE_ID)) ?? '{}',
@@ -261,150 +212,60 @@ describe('SyncService LN profile merge', () => {
         const storedSpanishRaw = mockState.meta.get(getProfileLnSettingsMetaKey('spanish')) ?? '{}';
         const storedSpanish = JSON.parse(storedSpanishRaw) as Record<string, LNReaderSettings>;
 
-        expect(storedDefault.ja.lnFontSize).toBe(30);
-        expect(storedSpanish.ja.lnFontSize).toBe(22);
-        // Non-default profile is active, so legacy localStorage cache is not updated.
-        expect(window.localStorage.getItem('ln_settings_ja')).toBeNull();
+        expect(storedDefault.ja.lnFontSize).toBe(18);
+        expect(storedDefault.fr).toBeUndefined();
+        expect(storedSpanish.ja.lnFontSize).toBe(26);
     });
 
-    it('attributes a pure legacy payload (no namespaced keys) to default only', async () => {
-        const registry: ProfileRegistry = {
-            version: 1,
-            activeProfileId: 'spanish',
-            profiles: [
-                {
-                    id: DEFAULT_PROFILE_ID,
-                    name: 'Japanese',
-                    language: 'japanese',
-                    settingsKey: 'manatan_profile_settings_v1:default',
-                    dictionaryProfileId: DEFAULT_PROFILE_ID,
-                    createdAt: 1,
-                    updatedAt: 1,
-                },
-                {
-                    id: 'spanish',
-                    name: 'Spanish',
-                    language: 'spanish',
-                    settingsKey: 'manatan_profile_settings_v1:spanish',
-                    dictionaryProfileId: 'spanish',
-                    createdAt: 2,
-                    updatedAt: 2,
-                },
-            ],
-        };
-        mockState.meta.set(MANATAN_PROFILES_META_KEY, JSON.stringify(registry));
+    it('applies pure legacy remote payloads to default only on first sync and later sync', async () => {
+        mockState.meta.set(MANATAN_PROFILES_META_KEY, JSON.stringify(makeRegistry('spanish')));
+        mockState.meta.set(
+            getProfileLnSettingsMetaKey('spanish'),
+            JSON.stringify({ es: { ...getDefaultLnSettings(), lnFontSize: 24 } }),
+        );
 
-        const payload: SyncPayload = {
-            schemaVersion: 1,
-            deviceId: 'pure-legacy-client',
-            lastModified: Date.now(),
-            lnProgress: {},
-            lnMetadata: {
-                bookLegacy: {
-                    id: 'bookLegacy',
-                    title: 'Legacy Book',
-                    author: 'Author',
-                    addedAt: 1,
-                    isProcessing: false,
-                    isError: false,
-                    stats: { chapterLengths: [], totalLength: 0, blockMaps: [] },
-                    chapterCount: 1,
-                    toc: [],
-                    hasProgress: false,
-                    categoryIds: [],
-                    languageSettings: {
-                        ja: { ...getDefaultLnSettings(), lnFontSize: 26 },
-                    },
-                },
-            },
-            lnCategories: {},
-            lnCategoryMetadata: {},
-        };
+        // First pure legacy sync (no profile: keys).
+        await SyncService.applyMergedData(
+            makePayload({ ja: { ...getDefaultLnSettings(), lnFontSize: 21 } }),
+            metadataOnlyConfig,
+        );
 
-        const config = {
-            lnProgress: false,
-            lnMetadata: true,
-            lnContent: false,
-            lnFiles: false,
-        } as unknown as SyncConfig;
+        const afterFirst = JSON.parse(
+            mockState.meta.get(getProfileLnSettingsMetaKey(DEFAULT_PROFILE_ID)) ?? '{}',
+        ) as Record<string, LNReaderSettings>;
+        expect(afterFirst.ja.lnFontSize).toBe(21);
+        expect(window.localStorage.getItem('ln_settings_ja')).toBeNull();
 
-        await SyncService.applyMergedData(payload, config);
+        // Later pure legacy sync overwrites default's existing entry without touching spanish.
+        await SyncService.applyMergedData(
+            makePayload({ ja: { ...getDefaultLnSettings(), lnFontSize: 28 } }),
+            metadataOnlyConfig,
+        );
 
+        const afterSecond = JSON.parse(
+            mockState.meta.get(getProfileLnSettingsMetaKey(DEFAULT_PROFILE_ID)) ?? '{}',
+        ) as Record<string, LNReaderSettings>;
+        const spanishAfterRaw = mockState.meta.get(getProfileLnSettingsMetaKey('spanish')) ?? '{}';
+        const spanishAfter = JSON.parse(spanishAfterRaw) as Record<string, LNReaderSettings>;
+
+        expect(afterSecond.ja.lnFontSize).toBe(28);
+        expect(spanishAfter.es.lnFontSize).toBe(24);
+        expect(spanishAfter.ja).toBeUndefined();
+    });
+
+    it('drops hostile keys through SyncService.applyMergedData without polluting Object.prototype', async () => {
+        mockState.meta.set(MANATAN_PROFILES_META_KEY, JSON.stringify(makeRegistry(DEFAULT_PROFILE_ID)));
+        const hostileSettings = JSON.parse(
+            '{"profile:__proto__:x":{"lnFontSize":99},"__proto__":{"lnFontSize":88},"ja":{"lnFontSize":23}}',
+        ) as Record<string, LNReaderSettings>;
+
+        await SyncService.applyMergedData(makePayload(hostileSettings), metadataOnlyConfig);
+
+        expect(Object.prototype.hasOwnProperty.call(Object.prototype, 'x')).toBe(false);
+        expect(({} as Record<string, unknown>).x).toBeUndefined();
         const storedDefault = JSON.parse(
             mockState.meta.get(getProfileLnSettingsMetaKey(DEFAULT_PROFILE_ID)) ?? '{}',
         ) as Record<string, LNReaderSettings>;
-        expect(storedDefault.ja.lnFontSize).toBe(26);
-        expect(mockState.meta.has(getProfileLnSettingsMetaKey('spanish'))).toBe(false);
-    });
-
-    it('does not write legacy localStorage LN cache when a non-default profile is active', async () => {
-        const registry: ProfileRegistry = {
-            version: 1,
-            activeProfileId: 'spanish',
-            profiles: [
-                {
-                    id: DEFAULT_PROFILE_ID,
-                    name: 'Japanese',
-                    language: 'japanese',
-                    settingsKey: 'manatan_profile_settings_v1:default',
-                    dictionaryProfileId: DEFAULT_PROFILE_ID,
-                    createdAt: 1,
-                    updatedAt: 1,
-                },
-                {
-                    id: 'spanish',
-                    name: 'Spanish',
-                    language: 'spanish',
-                    settingsKey: 'manatan_profile_settings_v1:spanish',
-                    dictionaryProfileId: 'spanish',
-                    createdAt: 2,
-                    updatedAt: 2,
-                },
-            ],
-        };
-        mockState.meta.set(MANATAN_PROFILES_META_KEY, JSON.stringify(registry));
-
-        const payload: SyncPayload = {
-            schemaVersion: 1,
-            deviceId: 'other-device',
-            lastModified: Date.now(),
-            lnProgress: {},
-            lnMetadata: {
-                book2: {
-                    id: 'book2',
-                    title: 'Book 2',
-                    author: 'Author',
-                    addedAt: 1,
-                    isProcessing: false,
-                    isError: false,
-                    stats: { chapterLengths: [], totalLength: 0, blockMaps: [] },
-                    chapterCount: 1,
-                    toc: [],
-                    hasProgress: false,
-                    categoryIds: [],
-                    languageSettings: {
-                        'profile:spanish:es': { ...getDefaultLnSettings(), lnFontSize: 27 },
-                    },
-                },
-            },
-            lnCategories: {},
-            lnCategoryMetadata: {},
-        };
-
-        const config = {
-            lnProgress: false,
-            lnMetadata: true,
-            lnContent: false,
-            lnFiles: false,
-        } as unknown as SyncConfig;
-
-        await SyncService.applyMergedData(payload, config);
-
-        expect(window.localStorage.getItem('ln_settings_es')).toBeNull();
-        const storedSpanish = JSON.parse(mockState.meta.get(getProfileLnSettingsMetaKey('spanish')) ?? '{}') as Record<
-            string,
-            LNReaderSettings
-        >;
-        expect(storedSpanish.es.lnFontSize).toBe(27);
+        expect(storedDefault.ja.lnFontSize).toBe(23);
     });
 });

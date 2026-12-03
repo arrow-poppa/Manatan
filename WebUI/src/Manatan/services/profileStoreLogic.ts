@@ -75,6 +75,7 @@ export interface ProfileRegistry {
     version: 1;
     activeProfileId: string;
     profiles: ProfileRecord[];
+    preservedInvalidProfiles?: ReadonlyArray<unknown>;
 }
 
 export interface ProfileDictionaryEntry {
@@ -227,27 +228,31 @@ const sanitizeProfileIdSegment = (raw: string): string => {
 
 export const generateUniqueProfileId = (name: string, existingIds: ReadonlySet<string>): string => {
     const base = sanitizeProfileIdSegment(name);
-    const candidateBase = base === DEFAULT_PROFILE_ID ? 'profile' : base;
+    const candidateBase = !isSafeProfileId(base) || base === DEFAULT_PROFILE_ID ? 'profile' : base;
 
-    if (!existingIds.has(candidateBase)) {
+    if (!existingIds.has(candidateBase) && isSafeProfileId(candidateBase)) {
         return candidateBase;
     }
 
     let suffix = 2;
-    while (existingIds.has(`${candidateBase}-${suffix}`)) {
+    while (existingIds.has(`${candidateBase}-${suffix}`) || !isSafeProfileId(`${candidateBase}-${suffix}`)) {
         suffix += 1;
     }
     return `${candidateBase}-${suffix}`;
 };
 
-const PROFILE_ID_PATTERN = /^[a-z0-9_-]+$/;
+const PROFILE_ID_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
 const RESERVED_OBJECT_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 
 export const isSafeProfileId = (value: unknown): value is string =>
-    typeof value === 'string' && PROFILE_ID_PATTERN.test(value) && !RESERVED_OBJECT_KEYS.has(value);
+    typeof value === 'string' &&
+    PROFILE_ID_PATTERN.test(value) &&
+    value !== '.' &&
+    value !== '..' &&
+    !RESERVED_OBJECT_KEYS.has(value.toLowerCase());
 
 export const isSafeMapKey = (value: unknown): value is string =>
-    typeof value === 'string' && value.length > 0 && !RESERVED_OBJECT_KEYS.has(value);
+    typeof value === 'string' && value.length > 0 && !RESERVED_OBJECT_KEYS.has(value.toLowerCase());
 
 const createNullProtoMap = <T>(): Record<string, T> => Object.create(null) as Record<string, T>;
 
@@ -305,9 +310,14 @@ export const normalizeProfileRegistry = (
 
     const seenIds = new Set<string>();
     const profiles: ProfileRecord[] = [];
+    const preservedInvalidProfiles: unknown[] = [];
     record.profiles.forEach((entry) => {
         const normalized = normalizeProfileRecord(entry, now);
-        if (normalized && !seenIds.has(normalized.id)) {
+        if (!normalized) {
+            preservedInvalidProfiles.push(entry);
+            return;
+        }
+        if (!seenIds.has(normalized.id)) {
             seenIds.add(normalized.id);
             profiles.push(normalized);
         }
@@ -323,12 +333,24 @@ export const normalizeProfileRegistry = (
             ? record.activeProfileId
             : DEFAULT_PROFILE_ID;
 
-    return {
+    const normalizedRegistry: ProfileRegistry = {
         version: PROFILE_REGISTRY_VERSION,
         activeProfileId,
         profiles,
     };
+    if (preservedInvalidProfiles.length > 0) {
+        normalizedRegistry.preservedInvalidProfiles = preservedInvalidProfiles;
+    }
+    return normalizedRegistry;
 };
+
+export const serializeProfileRegistry = (
+    registry: ProfileRegistry,
+): { version: 1; activeProfileId: string; profiles: unknown[] } => ({
+    version: registry.version,
+    activeProfileId: registry.activeProfileId,
+    profiles: [...registry.profiles, ...(registry.preservedInvalidProfiles ?? [])],
+});
 
 export const findProfileById = (registry: ProfileRegistry, profileId: string): ProfileRecord | undefined =>
     registry.profiles.find((profile) => profile.id === profileId);
@@ -608,46 +630,17 @@ export const packProfileLnSettingsForSync = (
     return packed;
 };
 
-const deepEqualValues = (a: unknown, b: unknown): boolean => {
-    if (Object.is(a, b)) {
-        return true;
-    }
-    if (typeof a !== typeof b || a === null || b === null || typeof a !== 'object') {
-        return false;
-    }
-    if (Array.isArray(a) || Array.isArray(b)) {
-        if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) {
-            return false;
-        }
-        return a.every((item, index) => deepEqualValues(item, b[index]));
-    }
-    const objA = a as Record<string, unknown>;
-    const objB = b as Record<string, unknown>;
-    const keysA = Object.keys(objA);
-    const keysB = Object.keys(objB);
-    if (keysA.length !== keysB.length) {
-        return false;
-    }
-    return keysA.every(
-        (key) => Object.prototype.hasOwnProperty.call(objB, key) && deepEqualValues(objA[key], objB[key]),
-    );
-};
-
-export const areLnSettingsEqual = (
-    a: Partial<LNReaderSettings> | null | undefined,
-    b: Partial<LNReaderSettings> | null | undefined,
-): boolean => deepEqualValues(mergeWithDefaultLnSettings(a), mergeWithDefaultLnSettings(b));
-
 export const unpackProfileLnSettingsFromSync = (
-    payload: Record<string, LNReaderSettings>,
+    remotePayload: Record<string, LNReaderSettings>,
 ): {
     byProfile: Record<string, Record<string, LNReaderSettings>>;
-    legacyPlain: Record<string, LNReaderSettings>;
+    isLegacyPayload: boolean;
 } => {
     const byProfile = createNullProtoMap<Record<string, LNReaderSettings>>();
     const rawPlain = createNullProtoMap<LNReaderSettings>();
+    let hasNamespacedKey = false;
 
-    Object.entries(payload).forEach(([key, lnSettings]) => {
+    Object.entries(remotePayload).forEach(([key, lnSettings]) => {
         if (key.startsWith(PROFILE_LN_SYNC_PREFIX)) {
             const decoded = decodeProfileLnSyncKey(key);
             if (!decoded) {
@@ -657,6 +650,7 @@ export const unpackProfileLnSettingsFromSync = (
             if (!isSafeMapKey(normalizedLang)) {
                 return;
             }
+            hasNamespacedKey = true;
             if (!byProfile[decoded.profileId]) {
                 byProfile[decoded.profileId] = createNullProtoMap<LNReaderSettings>();
             }
@@ -672,35 +666,22 @@ export const unpackProfileLnSettingsFromSync = (
         }
     });
 
-    // Plain entries matching any namespaced profile entry (structural equality after defaults)
-    // are compatibility copies written by a modern client and are ignored.
-    // Unmatched plain entries came from an older plain-only client and belong to default only.
-    const legacyPlain = createNullProtoMap<LNReaderSettings>();
-    const profileMaps = Object.values(byProfile);
-    Object.entries(rawPlain).forEach(([language, plainValue]) => {
-        const matchesNamespacedCopy = profileMaps.some(
-            (langMap) =>
-                Object.prototype.hasOwnProperty.call(langMap, language) &&
-                areLnSettingsEqual(langMap[language], plainValue),
-        );
-        if (matchesNamespacedCopy) {
-            return;
-        }
+    // If the remote payload contains any valid profile: key, a modern client wrote it; ignore all plain keys.
+    // Otherwise it is a pure legacy payload and its plain keys belong to default only.
+    if (!hasNamespacedKey && Object.keys(rawPlain).length > 0) {
+        byProfile[DEFAULT_PROFILE_ID] = rawPlain;
+    }
 
-        legacyPlain[language] = plainValue;
-        if (!byProfile[DEFAULT_PROFILE_ID]) {
-            byProfile[DEFAULT_PROFILE_ID] = createNullProtoMap<LNReaderSettings>();
-        }
-        byProfile[DEFAULT_PROFILE_ID][language] = plainValue;
-    });
-
-    return { byProfile, legacyPlain };
+    return {
+        byProfile,
+        isLegacyPayload: !hasNamespacedKey,
+    };
 };
 
 export interface ProfileStoreDeps {
     getMetaMap: () => Promise<Record<string, string>>;
     getMetaJson: <T>(key: string, fallback: T) => Promise<T>;
-    setMetaJson: <T>(key: string, value: T) => Promise<void>;
+    setMetaJson: <T>(key: string, value: T, signal?: AbortSignal) => Promise<void>;
     deleteMeta: (key: string) => Promise<void>;
     getDictionaries: () => Promise<DictionaryMeta[] | null>;
     manageDictionary: (
@@ -759,16 +740,56 @@ export class SetupWizardError extends Error {
     }
 }
 
+export const SAVE_TIMEOUT_MS = 15_000;
+
 export interface InFlightSaveGate {
-    enqueue: <T>(task: () => Promise<T>) => Promise<T>;
+    enqueue: <T>(task: (signal: AbortSignal) => Promise<T>) => Promise<T>;
     waitForIdle: () => Promise<void>;
 }
 
-export const createInFlightSaveGate = (): InFlightSaveGate => {
+const runWithAbortTimeout = async <T>(
+    task: (signal: AbortSignal) => Promise<T>,
+    timeoutMs: number,
+): Promise<T> => {
+    const controller = new AbortController();
+    let timerId: ReturnType<typeof setTimeout> | undefined;
+
+    const timeoutPromise = new Promise<never>((resolve, reject) => {
+        if (timeoutMs <= 0) {
+            controller.abort();
+            reject(new Error(`Metadata save timed out after ${timeoutMs}ms.`));
+            return;
+        }
+        timerId = setTimeout(() => {
+            controller.abort();
+            reject(new Error(`Metadata save timed out after ${timeoutMs}ms.`));
+        }, timeoutMs);
+        // Reference resolve only to satisfy strict unused-parameter lint without changing semantics.
+        if (controller.signal.aborted) {
+            resolve(undefined as never);
+        }
+    });
+
+    try {
+        return await Promise.race([task(controller.signal), timeoutPromise]);
+    } finally {
+        if (timerId !== undefined) {
+            clearTimeout(timerId);
+        }
+    }
+};
+
+export const shouldCommitSavedRegistry = (
+    startingRegistry: ProfileRegistry,
+    currentRegistry: ProfileRegistry,
+    updatedRegistry: ProfileRegistry,
+): boolean => currentRegistry === startingRegistry && updatedRegistry !== startingRegistry;
+
+export const createInFlightSaveGate = (timeoutMs: number = SAVE_TIMEOUT_MS): InFlightSaveGate => {
     let tail: Promise<void> = Promise.resolve();
 
-    const enqueue = <T>(task: () => Promise<T>): Promise<T> => {
-        const run = tail.then(() => task());
+    const enqueue = <T>(task: (signal: AbortSignal) => Promise<T>): Promise<T> => {
+        const run = tail.then(() => runWithAbortTimeout(task, timeoutMs));
         tail = run.then(
             () => undefined,
             () => undefined,
@@ -787,11 +808,118 @@ export const createInFlightSaveGate = (): InFlightSaveGate => {
     return { enqueue, waitForIdle };
 };
 
-export const shouldCommitSavedRegistry = (
-    startingRegistry: ProfileRegistry,
-    currentRegistry: ProfileRegistry,
-    updatedRegistry: ProfileRegistry,
-): boolean => currentRegistry === startingRegistry && updatedRegistry !== startingRegistry;
+export interface SettingsSaveSchedulerDeps {
+    save: (registry: ProfileRegistry, settings: Settings, signal: AbortSignal) => Promise<ProfileRegistry>;
+    getCurrentRegistry: () => ProfileRegistry;
+    onRegistryUpdated: (registry: ProfileRegistry) => void;
+    onError?: (error: unknown) => void;
+    debounceMs?: number;
+    timeoutMs?: number;
+}
+
+export interface SettingsSaveScheduler {
+    schedule: (profileId: string, settings: Settings) => void;
+    flush: () => Promise<void>;
+    clearPending: () => void;
+    hasPending: () => boolean;
+}
+
+export const createSettingsSaveScheduler = (deps: SettingsSaveSchedulerDeps): SettingsSaveScheduler => {
+    const debounceMs = deps.debounceMs ?? 300;
+    const timeoutMs = deps.timeoutMs ?? SAVE_TIMEOUT_MS;
+    let dirty: { profileId: string; settings: Settings } | null = null;
+    let debounceTimer: ReturnType<typeof setTimeout> | undefined;
+    let activeDrain: Promise<void> | null = null;
+
+    const drainNext = async (): Promise<void> => {
+        if (!dirty) {
+            return;
+        }
+
+        const pending = dirty;
+        dirty = null;
+
+        const currentRegistry = deps.getCurrentRegistry();
+        if (currentRegistry.activeProfileId !== pending.profileId) {
+            return;
+        }
+
+        try {
+            const updatedRegistry = await runWithAbortTimeout(
+                (signal) => deps.save(currentRegistry, pending.settings, signal),
+                timeoutMs,
+            );
+            if (shouldCommitSavedRegistry(currentRegistry, deps.getCurrentRegistry(), updatedRegistry)) {
+                deps.onRegistryUpdated(updatedRegistry);
+            }
+        } catch (error) {
+            // Preserve dirty state on failure if no newer edit superseded it, so next edit/flush retries.
+            if (!dirty) {
+                dirty = pending;
+            }
+            deps.onError?.(error);
+            return;
+        }
+
+        if (dirty) {
+            await drainNext();
+        }
+    };
+
+    const startDrain = (): Promise<void> => {
+        if (activeDrain) {
+            return activeDrain;
+        }
+        const promise = drainNext().finally(() => {
+            if (activeDrain === promise) {
+                activeDrain = null;
+            }
+        });
+        activeDrain = promise;
+        return promise;
+    };
+
+    const schedule = (profileId: string, settings: Settings): void => {
+        dirty = { profileId, settings };
+        if (debounceTimer !== undefined) {
+            clearTimeout(debounceTimer);
+        }
+        debounceTimer = setTimeout(() => {
+            debounceTimer = undefined;
+            startDrain();
+        }, debounceMs);
+    };
+
+    const flush = async (): Promise<void> => {
+        if (debounceTimer !== undefined) {
+            clearTimeout(debounceTimer);
+            debounceTimer = undefined;
+        }
+        if (activeDrain) {
+            await activeDrain;
+        }
+        if (dirty) {
+            await startDrain();
+        }
+    };
+
+    const clearPending = (): void => {
+        if (debounceTimer !== undefined) {
+            clearTimeout(debounceTimer);
+            debounceTimer = undefined;
+        }
+        dirty = null;
+    };
+
+    const hasPending = (): boolean => dirty !== null;
+
+    return {
+        schedule,
+        flush,
+        clearPending,
+        hasPending,
+    };
+};
 
 export interface ApplyLnSyncResult {
     mergedActive: Record<string, LNReaderSettings>;
@@ -805,7 +933,11 @@ export interface ProfileLnLoadResult {
 
 export interface ProfileStore {
     hydrate: (legacyLocalSettings?: Partial<Settings> | null) => Promise<HydrateResult>;
-    saveActiveProfileSettings: (registry: ProfileRegistry, settings: Settings) => Promise<ProfileRegistry>;
+    saveActiveProfileSettings: (
+        registry: ProfileRegistry,
+        settings: Settings,
+        signal?: AbortSignal,
+    ) => Promise<ProfileRegistry>;
     snapshotActiveProfileDictionaries: (registry: ProfileRegistry) => Promise<ProfileDictionaryState | null>;
     switchProfile: (
         registry: ProfileRegistry,
@@ -848,6 +980,7 @@ export interface ProfileStore {
         profileId: string,
         activeProfileId: string,
         settingsByLanguage: Record<string, LNReaderSettings>,
+        signal?: AbortSignal,
     ) => Promise<void>;
     loadAllProfileLnSettingsForSync: (
         legacyLocalSettings: Record<string, LNReaderSettings>,
@@ -935,7 +1068,7 @@ export const createProfileStore = (deps: ProfileStoreDeps): ProfileStore => {
 
             await deps.setMetaJson(defaultProfile.settingsKey, stripDeviceOnlySettings(effectiveSettings));
             await deps.setMetaJson(MANATAN_SETTINGS_META_KEY, effectiveSettings);
-            await deps.setMetaJson(MANATAN_PROFILES_META_KEY, registry);
+            await deps.setMetaJson(MANATAN_PROFILES_META_KEY, serializeProfileRegistry(registry));
 
             const legacyLnRaw = metaMap[MANATAN_LN_SETTINGS_META_KEY];
             const defaultLnKey = getProfileLnSettingsMetaKey(DEFAULT_PROFILE_ID);
@@ -1006,12 +1139,13 @@ export const createProfileStore = (deps: ProfileStoreDeps): ProfileStore => {
     const saveActiveProfileSettings = async (
         registry: ProfileRegistry,
         settings: Settings,
+        signal?: AbortSignal,
     ): Promise<ProfileRegistry> => {
         const activeProfile = getActiveProfile(registry);
         deps.writeDeviceSettings(extractDeviceOnlySettings(settings));
 
-        await deps.setMetaJson(activeProfile.settingsKey, stripDeviceOnlySettings(settings));
-        await deps.setMetaJson(MANATAN_SETTINGS_META_KEY, settings);
+        await deps.setMetaJson(activeProfile.settingsKey, stripDeviceOnlySettings(settings), signal);
+        await deps.setMetaJson(MANATAN_SETTINGS_META_KEY, settings, signal);
 
         if (settings.yomitanLanguage !== activeProfile.language) {
             const updatedRegistry = updateProfileLanguageInRegistry(
@@ -1020,7 +1154,7 @@ export const createProfileStore = (deps: ProfileStoreDeps): ProfileStore => {
                 settings.yomitanLanguage,
                 deps.now(),
             );
-            await deps.setMetaJson(MANATAN_PROFILES_META_KEY, updatedRegistry);
+            await deps.setMetaJson(MANATAN_PROFILES_META_KEY, serializeProfileRegistry(updatedRegistry), signal);
             return updatedRegistry;
         }
 
@@ -1090,9 +1224,9 @@ export const createProfileStore = (deps: ProfileStoreDeps): ProfileStore => {
         );
         const incomingDictState = normalizeProfileDictionaryState(rawIncomingDictState);
 
-        // If target has saved dictionary state, ensure current dictionaries can be read BEFORE committing.
+        // If target has any saved dictionary snapshot (including an empty one), ensure current dicts can be read.
         let currentDictsForApply: DictionaryMeta[] | null = preSwitchDictionaries;
-        if (incomingDictState && incomingDictState.dictionaries.length > 0 && currentDictsForApply === null) {
+        if (incomingDictState !== null && currentDictsForApply === null) {
             currentDictsForApply = await deps.getDictionaries();
             if (currentDictsForApply === null) {
                 throw new Error('Failed to read installed dictionaries from server; profile switch aborted.');
@@ -1103,7 +1237,7 @@ export const createProfileStore = (deps: ProfileStoreDeps): ProfileStore => {
         const nextRegistry = setActiveProfileInRegistry(registry, incomingProfile.id, deps.now());
         await deps.setMetaJson(MANATAN_SETTINGS_META_KEY, incomingSettings);
         try {
-            await deps.setMetaJson(MANATAN_PROFILES_META_KEY, nextRegistry);
+            await deps.setMetaJson(MANATAN_PROFILES_META_KEY, serializeProfileRegistry(nextRegistry));
         } catch (registryError) {
             try {
                 await deps.setMetaJson(MANATAN_SETTINGS_META_KEY, currentSettings);
@@ -1121,7 +1255,7 @@ export const createProfileStore = (deps: ProfileStoreDeps): ProfileStore => {
             } catch (manageError) {
                 try {
                     await deps.setMetaJson(MANATAN_SETTINGS_META_KEY, currentSettings);
-                    await deps.setMetaJson(MANATAN_PROFILES_META_KEY, registry);
+                    await deps.setMetaJson(MANATAN_PROFILES_META_KEY, serializeProfileRegistry(registry));
                     if (preSwitchDictionaries !== null) {
                         const liveDicts = (await deps.getDictionaries()) ?? preSwitchDictionaries;
                         const rollbackOps = computeDictionaryManageOperations(
@@ -1169,7 +1303,7 @@ export const createProfileStore = (deps: ProfileStoreDeps): ProfileStore => {
         };
 
         await deps.setMetaJson(profile.settingsKey, stripDeviceOnlySettings(initialSettings));
-        await deps.setMetaJson(MANATAN_PROFILES_META_KEY, withNewProfile);
+        await deps.setMetaJson(MANATAN_PROFILES_META_KEY, serializeProfileRegistry(withNewProfile));
 
         if (input.switchToNew === false) {
             return {
@@ -1242,7 +1376,7 @@ export const createProfileStore = (deps: ProfileStoreDeps): ProfileStore => {
             await deps.setMetaJson(getProfileLnSettingsMetaKey(profile.id), normalizeLnMap(sourceLnSettings));
         }
 
-        await deps.setMetaJson(MANATAN_PROFILES_META_KEY, withDuplicate);
+        await deps.setMetaJson(MANATAN_PROFILES_META_KEY, serializeProfileRegistry(withDuplicate));
 
         if (!switchToNew) {
             return {
@@ -1265,7 +1399,7 @@ export const createProfileStore = (deps: ProfileStoreDeps): ProfileStore => {
         newName: string,
     ): Promise<ProfileRegistry> => {
         const updatedRegistry = renameProfileInRegistry(registry, profileId, newName, deps.now());
-        await deps.setMetaJson(MANATAN_PROFILES_META_KEY, updatedRegistry);
+        await deps.setMetaJson(MANATAN_PROFILES_META_KEY, serializeProfileRegistry(updatedRegistry));
         return updatedRegistry;
     };
 
@@ -1293,7 +1427,7 @@ export const createProfileStore = (deps: ProfileStoreDeps): ProfileStore => {
         }
 
         const updatedRegistry = removeProfileFromRegistry(workingRegistry, profileId);
-        await deps.setMetaJson(MANATAN_PROFILES_META_KEY, updatedRegistry);
+        await deps.setMetaJson(MANATAN_PROFILES_META_KEY, serializeProfileRegistry(updatedRegistry));
 
         const protectedKeys = new Set<string>([
             MANATAN_SETTINGS_META_KEY,
@@ -1516,10 +1650,11 @@ export const createProfileStore = (deps: ProfileStoreDeps): ProfileStore => {
         profileId: string,
         activeProfileId: string,
         settingsByLanguage: Record<string, LNReaderSettings>,
+        signal?: AbortSignal,
     ): Promise<void> => {
-        await deps.setMetaJson(getProfileLnSettingsMetaKey(profileId), settingsByLanguage);
+        await deps.setMetaJson(getProfileLnSettingsMetaKey(profileId), settingsByLanguage, signal);
         if (profileId === activeProfileId) {
-            await deps.setMetaJson(MANATAN_LN_SETTINGS_META_KEY, settingsByLanguage);
+            await deps.setMetaJson(MANATAN_LN_SETTINGS_META_KEY, settingsByLanguage, signal);
         }
     };
 
@@ -1540,8 +1675,6 @@ export const createProfileStore = (deps: ProfileStoreDeps): ProfileStore => {
         const legacyServerSettings = normalizeLnMap(
             parseJsonSafe<Record<string, Partial<LNReaderSettings>> | null>(legacyServerRaw, null),
         );
-        const defaultLnKey = getProfileLnSettingsMetaKey(DEFAULT_PROFILE_ID);
-        const hasDefaultNamespacedKey = Object.prototype.hasOwnProperty.call(metaMap, defaultLnKey);
 
         profileIds.forEach((id) => {
             const raw = parseJsonSafe<Record<string, Partial<LNReaderSettings>> | null>(
@@ -1549,15 +1682,11 @@ export const createProfileStore = (deps: ProfileStoreDeps): ProfileStore => {
                 null,
             );
             const normalized = normalizeLnMap(raw);
-            if (id === DEFAULT_PROFILE_ID) {
-                if (!hasDefaultNamespacedKey || activeProfileId === DEFAULT_PROFILE_ID) {
-                    const mergedDefault = createNullProtoMap<LNReaderSettings>();
-                    Object.assign(mergedDefault, normalizeLnMap(legacyLocalSettings), legacyServerSettings, normalized);
-                    if (Object.keys(mergedDefault).length > 0) {
-                        byProfile[id] = mergedDefault;
-                    }
-                } else if (Object.keys(normalized).length > 0) {
-                    byProfile[id] = normalized;
+            if (id === DEFAULT_PROFILE_ID && activeProfileId === DEFAULT_PROFILE_ID) {
+                const mergedDefault = createNullProtoMap<LNReaderSettings>();
+                Object.assign(mergedDefault, normalizeLnMap(legacyLocalSettings), legacyServerSettings, normalized);
+                if (Object.keys(mergedDefault).length > 0) {
+                    byProfile[id] = mergedDefault;
                 }
             } else if (Object.keys(normalized).length > 0) {
                 byProfile[id] = normalized;

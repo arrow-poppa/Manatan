@@ -5,6 +5,7 @@ import {
     buildDictionaryStateSnapshot,
     createInFlightSaveGate,
     createProfileStore,
+    createSettingsSaveScheduler,
     DEFAULT_PROFILE_ID,
     DEVICE_ONLY_SETTINGS_KEYS,
     DeviceOnlySettings,
@@ -22,6 +23,7 @@ import {
     shouldCommitSavedRegistry,
     stripDeviceOnlySettings,
     unpackProfileLnSettingsFromSync,
+    updateProfileLanguageInRegistry,
 } from '@/Manatan/services/profileStoreLogic';
 import { secretStore } from '@/Manatan/services/secretStore';
 import { DEFAULT_SETTINGS, Settings } from '@/Manatan/types';
@@ -892,7 +894,237 @@ describe('profileStore', () => {
         expect(packed.es.lnFontSize).toBe(28);
     });
 
-    it('aborts switch before writing mirror or registry if target has saved dicts and read returns null', async () => {
+    it('gives default nothing when another profile is active and default has no LN key', async () => {
+        const harness = createHarness({
+            initialMeta: {
+                [MANATAN_SETTINGS_META_KEY]: { yomitanLanguage: 'japanese' },
+            },
+        });
+
+        const hydrated = await harness.store.hydrate();
+        const spanish = await harness.store.createProfile(hydrated.registry, hydrated.settings, {
+            name: 'Spanish',
+            language: 'spanish',
+        });
+
+        // Spanish is active, default has no namespaced LN key, mirror and local cache have entries.
+        await harness.store.saveProfileLnSettings('spanish', spanish.registry.activeProfileId, {
+            es: { ...getDefaultLnSettings(), lnFontSize: 27 },
+        });
+        const packed = await harness.store.loadAllProfileLnSettingsForSync({
+            ja: { ...getDefaultLnSettings(), lnFontSize: 21 },
+        });
+
+        expect(packed['profile:default:ja']).toBeUndefined();
+        expect(packed['profile:default:es']).toBeUndefined();
+        expect(packed['profile:spanish:es'].lnFontSize).toBe(27);
+    });
+
+    it('handles reserved names, v6 UUID/uppercase/dotted ids, and preserves invalid records', async () => {
+        const harness = createHarness({
+            initialMeta: {
+                [MANATAN_SETTINGS_META_KEY]: { yomitanLanguage: 'japanese' },
+            },
+        });
+        let state = await harness.store.hydrate();
+
+        // Create profiles named after reserved JS keys -> reload must preserve all three.
+        const c1 = await harness.store.createProfile(state.registry, state.settings, {
+            name: 'Constructor',
+            language: 'spanish',
+            switchToNew: false,
+        });
+        const c2 = await harness.store.createProfile(c1.registry, c1.settings, {
+            name: 'Prototype',
+            language: 'french',
+            switchToNew: false,
+        });
+        const c3 = await harness.store.createProfile(c2.registry, c2.settings, {
+            name: '__proto__',
+            language: 'german',
+            switchToNew: false,
+        });
+        expect(c1.profile.id).toBe('profile');
+        expect(c2.profile.id).toBe('profile-2');
+        expect(c3.profile.id).toBe('profile-3');
+
+        state = await harness.store.hydrate();
+        expect(state.registry.profiles.map((p) => p.name)).toEqual([
+            'Japanese',
+            'Constructor',
+            'Prototype',
+            '__proto__',
+        ]);
+
+        // v6-like fixture with UUID, uppercase, dotted ids + an invalid record preserved verbatim.
+        const invalidEntry = { id: '../opaque', name: 'Opaque', unknownField: { keep: true } };
+        const v6Registry = {
+            version: 1,
+            activeProfileId: '550e8400-e29b-41d4-a716-446655440000',
+            profiles: [
+                {
+                    id: 'default',
+                    name: 'Japanese',
+                    language: 'japanese',
+                    settingsKey: getProfileSettingsMetaKey('default'),
+                    dictionaryProfileId: 'default',
+                    createdAt: 1,
+                    updatedAt: 1,
+                },
+                {
+                    id: '550e8400-e29b-41d4-a716-446655440000',
+                    name: 'UUID Profile',
+                    language: 'spanish',
+                    settingsKey: getProfileSettingsMetaKey('550e8400-e29b-41d4-a716-446655440000'),
+                    dictionaryProfileId: '550e8400-e29b-41d4-a716-446655440000',
+                    createdAt: 2,
+                    updatedAt: 2,
+                },
+                {
+                    id: 'JP_Main',
+                    name: 'Upper',
+                    language: 'japanese',
+                    settingsKey: getProfileSettingsMetaKey('JP_Main'),
+                    dictionaryProfileId: 'JP_Main',
+                    createdAt: 3,
+                    updatedAt: 3,
+                },
+                {
+                    id: 'v6.es.1',
+                    name: 'Dotted',
+                    language: 'spanish',
+                    settingsKey: getProfileSettingsMetaKey('v6.es.1'),
+                    dictionaryProfileId: 'v6.es.1',
+                    createdAt: 4,
+                    updatedAt: 4,
+                },
+                invalidEntry,
+            ],
+        };
+
+        const v6Harness = createHarness({
+            initialMeta: {
+                [MANATAN_PROFILES_META_KEY]: v6Registry,
+                [MANATAN_SETTINGS_META_KEY]: { yomitanLanguage: 'spanish' },
+            },
+        });
+        const v6Hydrated = await v6Harness.store.hydrate();
+        expect(v6Hydrated.registry.activeProfileId).toBe('550e8400-e29b-41d4-a716-446655440000');
+        expect(v6Hydrated.registry.profiles.map((p) => p.id)).toEqual([
+            'default',
+            '550e8400-e29b-41d4-a716-446655440000',
+            'JP_Main',
+            'v6.es.1',
+        ]);
+
+        // Writing the registry (rename) preserves the invalid entry verbatim while keeping it out of UI profiles.
+        await v6Harness.store.renameProfile(v6Hydrated.registry, 'JP_Main', 'Upper Renamed');
+        const persistedRaw = JSON.parse(v6Harness.meta.get(MANATAN_PROFILES_META_KEY) ?? '{}') as {
+            profiles: unknown[];
+        };
+        expect(persistedRaw.profiles).toContainEqual(invalidEntry);
+    });
+
+    it('times out stalled saves, coalesces rapid edits, retains dirty state, and uses current registry', async () => {
+        vi.useFakeTimers();
+        try {
+            const harness = createHarness({
+                initialMeta: {
+                    [MANATAN_SETTINGS_META_KEY]: { yomitanLanguage: 'japanese' },
+                },
+            });
+            const hydrated = await harness.store.hydrate();
+            let currentRegistry = hydrated.registry;
+            let attempt = 0;
+            const seenSignals: AbortSignal[] = [];
+            const savedDecks: string[] = [];
+
+            const scheduler = createSettingsSaveScheduler({
+                save: async (reg, nextSettings, signal) => {
+                    attempt += 1;
+                    seenSignals.push(signal);
+                    if (attempt === 1) {
+                        // Never-settling save on attempt 1.
+                        return new Promise<ProfileRegistry>(() => {});
+                    }
+                    savedDecks.push(nextSettings.ankiDeck ?? '');
+                    return reg;
+                },
+                getCurrentRegistry: () => currentRegistry,
+                onRegistryUpdated: (next) => {
+                    currentRegistry = next;
+                },
+                debounceMs: 300,
+                timeoutMs: 15_000,
+            });
+
+            // Schedule rapid edits; only the latest coalesced edit should run.
+            scheduler.schedule(DEFAULT_PROFILE_ID, { ...hydrated.settings, ankiDeck: 'Edit1' });
+            scheduler.schedule(DEFAULT_PROFILE_ID, { ...hydrated.settings, ankiDeck: 'Edit2' });
+            expect(scheduler.hasPending()).toBe(true);
+
+            // Trigger debounce (300ms) -> attempt 1 stalls.
+            await vi.advanceTimersByTimeAsync(300);
+            expect(attempt).toBe(1);
+            expect(seenSignals[0].aborted).toBe(false);
+
+            // Advance 15s -> timeout fires, aborts signal, retains dirty state.
+            await vi.advanceTimersByTimeAsync(15_000);
+            expect(seenSignals[0].aborted).toBe(true);
+            expect(scheduler.hasPending()).toBe(true);
+
+            // Flush retries the preserved dirty snapshot and succeeds.
+            await scheduler.flush();
+            expect(attempt).toBe(2);
+            expect(savedDecks).toEqual(['Edit2']);
+            expect(scheduler.hasPending()).toBe(false);
+
+            // Item D: deferred-save language round trip (Japanese -> Spanish -> Japanese).
+            let resolveFirst: ((reg: ProfileRegistry) => void) | undefined;
+            let langAttempt = 0;
+            const langScheduler = createSettingsSaveScheduler({
+                save: async (reg, nextSettings) => {
+                    langAttempt += 1;
+                    const updated = updateProfileLanguageInRegistry(
+                        reg,
+                        reg.activeProfileId,
+                        nextSettings.yomitanLanguage,
+                        1_700_000_000_000 + langAttempt,
+                    );
+                    if (langAttempt === 1) {
+                        return new Promise<ProfileRegistry>((resolve) => {
+                            resolveFirst = () => resolve(updated);
+                        });
+                    }
+                    return updated;
+                },
+                getCurrentRegistry: () => currentRegistry,
+                onRegistryUpdated: (next) => {
+                    currentRegistry = next;
+                },
+                debounceMs: 100,
+                timeoutMs: 15_000,
+            });
+
+            langScheduler.schedule(DEFAULT_PROFILE_ID, { ...hydrated.settings, yomitanLanguage: 'spanish' });
+            await vi.advanceTimersByTimeAsync(100);
+            expect(langAttempt).toBe(1);
+
+            // Switch back to Japanese while Spanish save is still in-flight.
+            langScheduler.schedule(DEFAULT_PROFILE_ID, { ...hydrated.settings, yomitanLanguage: 'japanese' });
+            await vi.advanceTimersByTimeAsync(100);
+
+            // First save finishes -> second coalesced save executes with updated currentRegistry -> ends on Japanese.
+            resolveFirst?.(currentRegistry);
+            await langScheduler.flush();
+            expect(langAttempt).toBe(2);
+            expect(currentRegistry.profiles[0].language).toBe('japanese');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('aborts switch if target has an empty saved dict snapshot and current dict read is null', async () => {
         let returnNullDicts = false;
         const harness = createHarness({
             initialMeta: {
@@ -909,7 +1141,7 @@ describe('profileStore', () => {
         });
         harness.meta.set(
             getProfileDictionariesMetaKey('spanish'),
-            JSON.stringify(buildDictionaryStateSnapshot([{ id: 1, name: 'JMdict', priority: 0, enabled: false }])),
+            JSON.stringify(buildDictionaryStateSnapshot([])),
         );
 
         const storeWithNullDicts = createProfileStore({
