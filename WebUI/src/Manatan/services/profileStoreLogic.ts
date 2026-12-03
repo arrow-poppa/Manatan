@@ -608,15 +608,44 @@ export const packProfileLnSettingsForSync = (
     return packed;
 };
 
+const deepEqualValues = (a: unknown, b: unknown): boolean => {
+    if (Object.is(a, b)) {
+        return true;
+    }
+    if (typeof a !== typeof b || a === null || b === null || typeof a !== 'object') {
+        return false;
+    }
+    if (Array.isArray(a) || Array.isArray(b)) {
+        if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) {
+            return false;
+        }
+        return a.every((item, index) => deepEqualValues(item, b[index]));
+    }
+    const objA = a as Record<string, unknown>;
+    const objB = b as Record<string, unknown>;
+    const keysA = Object.keys(objA);
+    const keysB = Object.keys(objB);
+    if (keysA.length !== keysB.length) {
+        return false;
+    }
+    return keysA.every(
+        (key) => Object.prototype.hasOwnProperty.call(objB, key) && deepEqualValues(objA[key], objB[key]),
+    );
+};
+
+export const areLnSettingsEqual = (
+    a: Partial<LNReaderSettings> | null | undefined,
+    b: Partial<LNReaderSettings> | null | undefined,
+): boolean => deepEqualValues(mergeWithDefaultLnSettings(a), mergeWithDefaultLnSettings(b));
+
 export const unpackProfileLnSettingsFromSync = (
     payload: Record<string, LNReaderSettings>,
-    activeProfileId: string,
 ): {
     byProfile: Record<string, Record<string, LNReaderSettings>>;
-    activePlain: Record<string, LNReaderSettings>;
+    legacyPlain: Record<string, LNReaderSettings>;
 } => {
     const byProfile = createNullProtoMap<Record<string, LNReaderSettings>>();
-    const activePlain = createNullProtoMap<LNReaderSettings>();
+    const rawPlain = createNullProtoMap<LNReaderSettings>();
 
     Object.entries(payload).forEach(([key, lnSettings]) => {
         if (key.startsWith(PROFILE_LN_SYNC_PREFIX)) {
@@ -624,32 +653,48 @@ export const unpackProfileLnSettingsFromSync = (
             if (!decoded) {
                 return;
             }
+            const normalizedLang = normalizeLnSettingsLanguage(decoded.language);
+            if (!isSafeMapKey(normalizedLang)) {
+                return;
+            }
             if (!byProfile[decoded.profileId]) {
                 byProfile[decoded.profileId] = createNullProtoMap<LNReaderSettings>();
             }
-            byProfile[decoded.profileId][decoded.language] = lnSettings;
+            byProfile[decoded.profileId][normalizedLang] = lnSettings;
             return;
         }
 
         if (isSafeMapKey(key)) {
-            activePlain[key] = lnSettings;
+            const normalizedLang = normalizeLnSettingsLanguage(key);
+            if (isSafeMapKey(normalizedLang)) {
+                rawPlain[normalizedLang] = lnSettings;
+            }
         }
     });
 
-    // Modern clients write plain and active-profile namespaced entries identically.
-    // If they differ, an older plain-only client updated the plain key, so plain wins.
-    if (isSafeProfileId(activeProfileId) && Object.keys(activePlain).length > 0) {
-        const mergedActive = createNullProtoMap<LNReaderSettings>();
-        if (byProfile[activeProfileId]) {
-            Object.assign(mergedActive, byProfile[activeProfileId]);
+    // Plain entries matching any namespaced profile entry (structural equality after defaults)
+    // are compatibility copies written by a modern client and are ignored.
+    // Unmatched plain entries came from an older plain-only client and belong to default only.
+    const legacyPlain = createNullProtoMap<LNReaderSettings>();
+    const profileMaps = Object.values(byProfile);
+    Object.entries(rawPlain).forEach(([language, plainValue]) => {
+        const matchesNamespacedCopy = profileMaps.some(
+            (langMap) =>
+                Object.prototype.hasOwnProperty.call(langMap, language) &&
+                areLnSettingsEqual(langMap[language], plainValue),
+        );
+        if (matchesNamespacedCopy) {
+            return;
         }
-        Object.entries(activePlain).forEach(([language, lnSettings]) => {
-            mergedActive[language] = lnSettings;
-        });
-        byProfile[activeProfileId] = mergedActive;
-    }
 
-    return { byProfile, activePlain };
+        legacyPlain[language] = plainValue;
+        if (!byProfile[DEFAULT_PROFILE_ID]) {
+            byProfile[DEFAULT_PROFILE_ID] = createNullProtoMap<LNReaderSettings>();
+        }
+        byProfile[DEFAULT_PROFILE_ID][language] = plainValue;
+    });
+
+    return { byProfile, legacyPlain };
 };
 
 export interface ProfileStoreDeps {
@@ -1532,7 +1577,7 @@ export const createProfileStore = (deps: ProfileStoreDeps): ProfileStore => {
             deps.now(),
         );
         const activeProfileId = registry?.activeProfileId ?? DEFAULT_PROFILE_ID;
-        const { byProfile } = unpackProfileLnSettingsFromSync(downloaded, activeProfileId);
+        const { byProfile } = unpackProfileLnSettingsFromSync(downloaded);
 
         const mergedActive = createNullProtoMap<LNReaderSettings>();
         const entries = Object.entries(byProfile);

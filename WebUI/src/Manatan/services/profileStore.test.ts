@@ -650,7 +650,7 @@ describe('profileStore', () => {
         ].join('');
         const hostile = JSON.parse(hostileJson) as Record<string, LNReaderSettings>;
 
-        const result = unpackProfileLnSettingsFromSync(hostile, DEFAULT_PROFILE_ID);
+        const result = unpackProfileLnSettingsFromSync(hostile);
 
         expect(Object.prototype.hasOwnProperty.call(Object.prototype, 'x')).toBe(false);
         expect(Object.prototype.hasOwnProperty.call(Object.prototype, 'y')).toBe(false);
