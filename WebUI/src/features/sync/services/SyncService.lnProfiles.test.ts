@@ -119,6 +119,7 @@ describe('SyncService LN profile merge', () => {
                     chapterCount: 1,
                     toc: [],
                     hasProgress: false,
+                    categoryIds: [],
                     languageSettings: {
                         'profile:default:ja': { ...getDefaultLnSettings(), lnFontSize: 18 },
                         ja: { ...getDefaultLnSettings(), lnFontSize: 30 },
@@ -129,12 +130,12 @@ describe('SyncService LN profile merge', () => {
             lnCategoryMetadata: {},
         };
 
-        const config: SyncConfig = {
+        const config = {
             lnProgress: false,
             lnMetadata: true,
             lnContent: false,
             lnFiles: false,
-        };
+        } as unknown as SyncConfig;
 
         await SyncService.applyMergedData(payload, config);
 
@@ -189,6 +190,7 @@ describe('SyncService LN profile merge', () => {
                     chapterCount: 1,
                     toc: [],
                     hasProgress: false,
+                    categoryIds: [],
                     languageSettings: {
                         'profile:spanish:es': { ...getDefaultLnSettings(), lnFontSize: 27 },
                     },
@@ -198,12 +200,14 @@ describe('SyncService LN profile merge', () => {
             lnCategoryMetadata: {},
         };
 
-        await SyncService.applyMergedData(payload, {
+        const config = {
             lnProgress: false,
             lnMetadata: true,
             lnContent: false,
             lnFiles: false,
-        });
+        } as unknown as SyncConfig;
+
+        await SyncService.applyMergedData(payload, config);
 
         expect(window.localStorage.getItem('ln_settings_es')).toBeNull();
         const storedSpanish = JSON.parse(mockState.meta.get(getProfileLnSettingsMetaKey('spanish')) ?? '{}') as Record<
