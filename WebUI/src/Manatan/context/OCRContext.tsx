@@ -24,13 +24,13 @@ import { AppStorage } from '@/lib/storage/AppStorage.ts';
 import { profileStore } from '@/Manatan/services/profileStore';
 import {
     createDefaultRegistry,
-    createInFlightSaveGate,
+    createSettingsSaveScheduler,
     getSettingsWithDefaults,
     ProfileRecord,
     ProfileRegistry,
+    SettingsSaveScheduler,
     SetupWizardError,
     SetupWizardLanguageInput,
-    shouldCommitSavedRegistry,
 } from '@/Manatan/services/profileStoreLogic';
 
 interface OCRContextType {
@@ -126,12 +126,10 @@ export const OCRProvider = ({ children }: { children: ReactNode }) => {
     const profileRegistryRef = useRef<ProfileRegistry>(profileRegistry);
     const settingsRef = useRef<Settings>(settings);
     const isSwitchingProfileRef = useRef<boolean>(false);
-    const saveGateRef = useRef(createInFlightSaveGate());
-    const pendingSettingsSaveRef = useRef<{ registry: ProfileRegistry; settings: Settings } | null>(null);
+    const saveSchedulerRef = useRef<SettingsSaveScheduler | null>(null);
     const beforeTransitionHooksRef = useRef<Set<() => Promise<void>>>(new Set());
     const lastCommittedSettingsRef = useRef<Settings | null>(null);
     const hasHydratedServerSettingsRef = useRef(false);
-    const saveServerSettingsTimeoutRef = useRef<number | undefined>(undefined);
 
     const [isSettingsOpen, setIsSettingsOpen] = useState(false);
     const openSettings = useCallback(() => setIsSettingsOpen(true), []);
@@ -368,33 +366,20 @@ export const OCRProvider = ({ children }: { children: ReactNode }) => {
         showDialog({ type: 'progress', title: 'Processing', message });
     }, [showDialog]);
 
-    const enqueueSettingsSave = useCallback((startingRegistry: ProfileRegistry, settingsToSave: Settings) => {
-        saveGateRef.current.enqueue(() =>
-            profileStore
-                .saveActiveProfileSettings(startingRegistry, settingsToSave)
-                .then((updatedRegistry) => {
-                    if (shouldCommitSavedRegistry(startingRegistry, profileRegistryRef.current, updatedRegistry)) {
-                        profileRegistryRef.current = updatedRegistry;
-                        setProfileRegistry(updatedRegistry);
-                    }
-                })
-                .catch((error) => {
-                    console.error('[Manatan Settings] Failed to persist settings to server metadata:', error);
-                }),
-        );
-    }, []);
-
-    const flushPendingSettingsSave = useCallback(() => {
-        if (saveServerSettingsTimeoutRef.current !== undefined) {
-            window.clearTimeout(saveServerSettingsTimeoutRef.current);
-            saveServerSettingsTimeoutRef.current = undefined;
-        }
-        const pending = pendingSettingsSaveRef.current;
-        if (pending) {
-            pendingSettingsSaveRef.current = null;
-            enqueueSettingsSave(pending.registry, pending.settings);
-        }
-    }, [enqueueSettingsSave]);
+    if (!saveSchedulerRef.current) {
+        saveSchedulerRef.current = createSettingsSaveScheduler({
+            save: (registry, nextSettings, signal) =>
+                profileStore.saveActiveProfileSettings(registry, nextSettings, signal),
+            getCurrentRegistry: () => profileRegistryRef.current,
+            onRegistryUpdated: (updatedRegistry) => {
+                profileRegistryRef.current = updatedRegistry;
+                setProfileRegistry(updatedRegistry);
+            },
+            onError: (error) => {
+                console.error('[Manatan Settings] Failed to persist settings to server metadata:', error);
+            },
+        });
+    }
 
     const registerBeforeProfileTransition = useCallback((hook: () => Promise<void>) => {
         beforeTransitionHooksRef.current.add(hook);
@@ -404,6 +389,7 @@ export const OCRProvider = ({ children }: { children: ReactNode }) => {
     }, []);
 
     const commitProfileResult = useCallback((nextRegistry: ProfileRegistry, nextSettings: Settings) => {
+        saveSchedulerRef.current?.clearPending();
         profileRegistryRef.current = nextRegistry;
         settingsRef.current = nextSettings;
         lastCommittedSettingsRef.current = nextSettings;
@@ -411,28 +397,25 @@ export const OCRProvider = ({ children }: { children: ReactNode }) => {
         setSettings(nextSettings);
     }, []);
 
-    const runProfileTransition = useCallback(
-        async <T,>(action: () => Promise<T>): Promise<T> => {
-            if (isSwitchingProfileRef.current) {
-                throw new Error('Another profile operation is already in progress.');
+    const runProfileTransition = useCallback(async <T,>(action: () => Promise<T>): Promise<T> => {
+        if (isSwitchingProfileRef.current) {
+            throw new Error('Another profile operation is already in progress.');
+        }
+        isSwitchingProfileRef.current = true;
+        setIsSwitchingProfile(true);
+        try {
+            // Flush pending settings edits and registered LN hooks; propagate failures so transition aborts.
+            await saveSchedulerRef.current?.flush();
+            const hooks = Array.from(beforeTransitionHooksRef.current);
+            if (hooks.length > 0) {
+                await Promise.all(hooks.map((hook) => hook()));
             }
-            flushPendingSettingsSave();
-            isSwitchingProfileRef.current = true;
-            setIsSwitchingProfile(true);
-            try {
-                const hooks = Array.from(beforeTransitionHooksRef.current);
-                if (hooks.length > 0) {
-                    await Promise.all(hooks.map((hook) => hook().catch(() => undefined)));
-                }
-                await saveGateRef.current.waitForIdle();
-                return await action();
-            } finally {
-                isSwitchingProfileRef.current = false;
-                setIsSwitchingProfile(false);
-            }
-        },
-        [flushPendingSettingsSave],
-    );
+            return await action();
+        } finally {
+            isSwitchingProfileRef.current = false;
+            setIsSwitchingProfile(false);
+        }
+    }, []);
 
     const switchProfile = useCallback(
         async (profileId: string): Promise<void> => {
@@ -597,30 +580,8 @@ export const OCRProvider = ({ children }: { children: ReactNode }) => {
             return;
         }
 
-        if (saveServerSettingsTimeoutRef.current !== undefined) {
-            window.clearTimeout(saveServerSettingsTimeoutRef.current);
-        }
-
-        pendingSettingsSaveRef.current = {
-            registry: profileRegistryRef.current,
-            settings,
-        };
-
-        saveServerSettingsTimeoutRef.current = window.setTimeout(() => {
-            saveServerSettingsTimeoutRef.current = undefined;
-            const pending = pendingSettingsSaveRef.current;
-            if (pending) {
-                pendingSettingsSaveRef.current = null;
-                enqueueSettingsSave(pending.registry, pending.settings);
-            }
-        }, 300);
-
-        return () => {
-            if (saveServerSettingsTimeoutRef.current !== undefined) {
-                window.clearTimeout(saveServerSettingsTimeoutRef.current);
-            }
-        };
-    }, [enqueueSettingsSave, settings]);
+        saveSchedulerRef.current?.schedule(profileRegistryRef.current.activeProfileId, settings);
+    }, [settings]);
 
     useEffect(() => {
         const theme = COLOR_THEMES[settings.colorTheme] || COLOR_THEMES.blue;

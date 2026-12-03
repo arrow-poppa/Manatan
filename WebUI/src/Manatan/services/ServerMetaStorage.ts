@@ -48,8 +48,24 @@ export const getServerMetaValue = async (key: string): Promise<string | undefine
     return meta[key];
 };
 
-export const setServerMetaValue = async (key: string, value: string): Promise<void> => {
-    await requestManager.setGlobalMetadata(key, value).response;
+export const setServerMetaValue = async (key: string, value: string, signal?: AbortSignal): Promise<void> => {
+    if (signal?.aborted) {
+        throw new Error('Metadata write aborted.');
+    }
+    const req = requestManager.setGlobalMetadata(key, value);
+    if (!signal) {
+        await req.response;
+        return;
+    }
+    const onAbort = () => {
+        req.abortRequest();
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    try {
+        await req.response;
+    } finally {
+        signal.removeEventListener('abort', onAbort);
+    }
 };
 
 export const deleteServerMetaValue = async (key: string): Promise<void> => {
@@ -69,6 +85,6 @@ export const getServerMetaJson = async <T>(key: string, fallback: T): Promise<T>
     }
 };
 
-export const setServerMetaJson = async <T>(key: string, value: T): Promise<void> => {
-    await setServerMetaValue(key, JSON.stringify(value));
+export const setServerMetaJson = async <T>(key: string, value: T, signal?: AbortSignal): Promise<void> => {
+    await setServerMetaValue(key, JSON.stringify(value), signal);
 };
