@@ -1,9 +1,8 @@
 import { AppStorage, LNMetadata, LNProgress, LNParsedBook, LNReaderSettings } from '@/lib/storage/AppStorage';
 import { SyncApi } from './SyncApi';
 import { SyncConfig, SyncPayload, MergeResponse, SyncProgress } from '../Sync.types';
-import { MANATAN_LN_SETTINGS_META_KEY, getServerMetaJson, setServerMetaJson } from '@/Manatan/services/ServerMetaStorage.ts';
+import { profileStore } from '@/Manatan/services/profileStore';
 import {
-    mergeWithDefaultLnSettings,
     readLegacyLnSettingsFromLocalStorage,
     saveLegacyLnSettingsToLocalStorage,
 } from '@/features/ln/reader/utils/lnSettings';
@@ -19,21 +18,7 @@ async function getSettingsForSync(): Promise<Record<string, LNReaderSettings>> {
     const legacySettings = readLegacyLnSettingsFromLocalStorage();
 
     try {
-        const serverSettings = await getServerMetaJson<Record<string, Partial<LNReaderSettings>> | null>(
-            MANATAN_LN_SETTINGS_META_KEY,
-            null,
-        );
-        const normalizedServerSettings = Object.entries(serverSettings ?? {}).reduce<Record<string, LNReaderSettings>>(
-            (acc, [language, settings]) => {
-                acc[language] = mergeWithDefaultLnSettings(settings);
-                return acc;
-            },
-            {},
-        );
-        return {
-            ...legacySettings,
-            ...normalizedServerSettings,
-        };
+        return await profileStore.loadAllProfileLnSettingsForSync(legacySettings);
     } catch (error) {
         console.warn('[SYNC] Failed to read LN settings from server metadata, using local cache only:', error);
         return legacySettings;
@@ -44,13 +29,13 @@ async function applySettingsForSync(settings: Record<string, LNReaderSettings> |
     if (!settings) return;
 
     try {
-        await setServerMetaJson(MANATAN_LN_SETTINGS_META_KEY, settings);
+        const mergedActive = await profileStore.applyProfileLnSettingsFromSync(settings);
+        if (Object.keys(mergedActive).length > 0) {
+            saveLegacyLnSettingsToLocalStorage(mergedActive);
+        }
     } catch (error) {
         console.warn('[SYNC] Failed to persist LN settings to server metadata:', error);
     }
-
-    // Keep legacy local cache in sync for backward compatibility.
-    saveLegacyLnSettingsToLocalStorage(settings);
 }
 
 export class SyncService {
