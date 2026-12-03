@@ -9,10 +9,10 @@ import {
 } from '@/features/ln/reader/utils/lnSettings';
 import { useOCR } from '@/Manatan/context/OCRContext';
 import { profileStore } from '@/Manatan/services/profileStore';
-import { DEFAULT_PROFILE_ID } from '@/Manatan/services/profileStoreLogic';
+import { createInFlightSaveGate, DEFAULT_PROFILE_ID } from '@/Manatan/services/profileStoreLogic';
 
 export function useLnSettings(language: string | undefined) {
-    const { activeProfileId } = useOCR();
+    const { activeProfileId, registerBeforeProfileTransition } = useOCR();
     const effectiveLanguage = normalizeLnSettingsLanguage(language);
     const [settings, setSettingsState] = useState<LNReaderSettings>(() => getDefaultLnSettings());
     const settingsByLanguageRef = useRef<Record<string, LNReaderSettings>>({});
@@ -20,6 +20,30 @@ export function useLnSettings(language: string | undefined) {
     const activeProfileIdRef = useRef(activeProfileId);
     const hasLoadedInitialSettingsRef = useRef(false);
     const saveTimeoutRef = useRef<number | undefined>(undefined);
+    const lnSaveQueueRef = useRef(createInFlightSaveGate());
+    const pendingSaveRef = useRef<{
+        profileId: string;
+        settingsByLanguage: Record<string, LNReaderSettings>;
+    } | null>(null);
+
+    const flushPendingSave = useCallback(async () => {
+        if (saveTimeoutRef.current !== undefined) {
+            window.clearTimeout(saveTimeoutRef.current);
+            saveTimeoutRef.current = undefined;
+        }
+        const pending = pendingSaveRef.current;
+        if (pending) {
+            pendingSaveRef.current = null;
+            lnSaveQueueRef.current.enqueue(() =>
+                profileStore
+                    .saveProfileLnSettings(pending.profileId, activeProfileIdRef.current, pending.settingsByLanguage)
+                    .catch((error) => {
+                        console.error('[LNSettings] Failed to persist settings to server metadata:', error);
+                    }),
+            );
+        }
+        await lnSaveQueueRef.current.waitForIdle();
+    }, []);
 
     useEffect(() => {
         effectiveLanguageRef.current = effectiveLanguage;
@@ -30,15 +54,22 @@ export function useLnSettings(language: string | undefined) {
     }, [activeProfileId]);
 
     useEffect(() => {
+        if (!registerBeforeProfileTransition) {
+            return undefined;
+        }
+        return registerBeforeProfileTransition(flushPendingSave);
+    }, [flushPendingSave, registerBeforeProfileTransition]);
+
+    useEffect(() => {
         let cancelled = false;
         const targetProfileId = activeProfileId;
         hasLoadedInitialSettingsRef.current = false;
-        if (saveTimeoutRef.current !== undefined) {
-            window.clearTimeout(saveTimeoutRef.current);
-            saveTimeoutRef.current = undefined;
-        }
 
         const loadSettings = async () => {
+            await flushPendingSave();
+            if (cancelled) {
+                return;
+            }
             const legacySettings = targetProfileId === DEFAULT_PROFILE_ID ? readLegacyLnSettingsFromLocalStorage() : {};
             try {
                 const { settingsByLanguage } = await profileStore.loadProfileLnSettings(
@@ -67,11 +98,9 @@ export function useLnSettings(language: string | undefined) {
 
         return () => {
             cancelled = true;
-            if (saveTimeoutRef.current !== undefined) {
-                window.clearTimeout(saveTimeoutRef.current);
-            }
+            flushPendingSave();
         };
-    }, [activeProfileId]);
+    }, [activeProfileId, flushPendingSave]);
 
     useEffect(() => {
         if (!hasLoadedInitialSettingsRef.current) {
@@ -83,25 +112,29 @@ export function useLnSettings(language: string | undefined) {
     // Get settings as full Settings object for compatibility
     const fullSettings = useMemo(() => getLnSettingsAsFullSettings(settings), [settings]);
 
-    const schedulePersist = useCallback((settingsByLanguage: Record<string, LNReaderSettings>) => {
-        if (saveTimeoutRef.current !== undefined) {
-            window.clearTimeout(saveTimeoutRef.current);
-        }
+    const schedulePersist = useCallback(
+        (settingsByLanguage: Record<string, LNReaderSettings>) => {
+            if (saveTimeoutRef.current !== undefined) {
+                window.clearTimeout(saveTimeoutRef.current);
+            }
 
-        const profileIdToSave = activeProfileIdRef.current;
-        saveTimeoutRef.current = window.setTimeout(() => {
-            profileStore
-                .saveProfileLnSettings(profileIdToSave, activeProfileIdRef.current, settingsByLanguage)
-                .catch((error) => {
-                    console.error('[LNSettings] Failed to persist settings to server metadata:', error);
-                });
-        }, 300);
+            const profileIdToSave = activeProfileIdRef.current;
+            pendingSaveRef.current = {
+                profileId: profileIdToSave,
+                settingsByLanguage,
+            };
+            saveTimeoutRef.current = window.setTimeout(() => {
+                saveTimeoutRef.current = undefined;
+                flushPendingSave();
+            }, 300);
 
-        // Keep legacy local cache in sync for backward compatibility and migration safety.
-        if (profileIdToSave === DEFAULT_PROFILE_ID) {
-            saveLegacyLnSettingsToLocalStorage(settingsByLanguage);
-        }
-    }, []);
+            // Keep legacy local cache in sync for backward compatibility and migration safety.
+            if (profileIdToSave === DEFAULT_PROFILE_ID) {
+                saveLegacyLnSettingsToLocalStorage(settingsByLanguage);
+            }
+        },
+        [flushPendingSave],
+    );
 
     const saveLanguageSettings = useCallback((nextSettings: LNReaderSettings) => {
         const nextByLanguage = {

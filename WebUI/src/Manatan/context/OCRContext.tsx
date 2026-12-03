@@ -28,6 +28,7 @@ import {
     getSettingsWithDefaults,
     ProfileRecord,
     ProfileRegistry,
+    SetupWizardError,
     SetupWizardLanguageInput,
     shouldCommitSavedRegistry,
 } from '@/Manatan/services/profileStoreLogic';
@@ -49,6 +50,7 @@ interface OCRContextType {
     applySetupWizardLanguage: (
         input: SetupWizardLanguageInput,
     ) => Promise<{ created: boolean; installedDictionary: boolean }>;
+    registerBeforeProfileTransition: (hook: () => Promise<void>) => () => void;
     syncActiveProfileDictionaries: () => Promise<void>;
     // Settings UI State
     isSettingsOpen: boolean;
@@ -125,6 +127,8 @@ export const OCRProvider = ({ children }: { children: ReactNode }) => {
     const settingsRef = useRef<Settings>(settings);
     const isSwitchingProfileRef = useRef<boolean>(false);
     const saveGateRef = useRef(createInFlightSaveGate());
+    const pendingSettingsSaveRef = useRef<{ registry: ProfileRegistry; settings: Settings } | null>(null);
+    const beforeTransitionHooksRef = useRef<Set<() => Promise<void>>>(new Set());
     const lastCommittedSettingsRef = useRef<Settings | null>(null);
     const hasHydratedServerSettingsRef = useRef(false);
     const saveServerSettingsTimeoutRef = useRef<number | undefined>(undefined);
@@ -364,11 +368,39 @@ export const OCRProvider = ({ children }: { children: ReactNode }) => {
         showDialog({ type: 'progress', title: 'Processing', message });
     }, [showDialog]);
 
-    const clearPendingSettingsSave = useCallback(() => {
+    const enqueueSettingsSave = useCallback((startingRegistry: ProfileRegistry, settingsToSave: Settings) => {
+        saveGateRef.current.enqueue(() =>
+            profileStore
+                .saveActiveProfileSettings(startingRegistry, settingsToSave)
+                .then((updatedRegistry) => {
+                    if (shouldCommitSavedRegistry(startingRegistry, profileRegistryRef.current, updatedRegistry)) {
+                        profileRegistryRef.current = updatedRegistry;
+                        setProfileRegistry(updatedRegistry);
+                    }
+                })
+                .catch((error) => {
+                    console.error('[Manatan Settings] Failed to persist settings to server metadata:', error);
+                }),
+        );
+    }, []);
+
+    const flushPendingSettingsSave = useCallback(() => {
         if (saveServerSettingsTimeoutRef.current !== undefined) {
             window.clearTimeout(saveServerSettingsTimeoutRef.current);
             saveServerSettingsTimeoutRef.current = undefined;
         }
+        const pending = pendingSettingsSaveRef.current;
+        if (pending) {
+            pendingSettingsSaveRef.current = null;
+            enqueueSettingsSave(pending.registry, pending.settings);
+        }
+    }, [enqueueSettingsSave]);
+
+    const registerBeforeProfileTransition = useCallback((hook: () => Promise<void>) => {
+        beforeTransitionHooksRef.current.add(hook);
+        return () => {
+            beforeTransitionHooksRef.current.delete(hook);
+        };
     }, []);
 
     const commitProfileResult = useCallback((nextRegistry: ProfileRegistry, nextSettings: Settings) => {
@@ -384,10 +416,14 @@ export const OCRProvider = ({ children }: { children: ReactNode }) => {
             if (isSwitchingProfileRef.current) {
                 throw new Error('Another profile operation is already in progress.');
             }
-            clearPendingSettingsSave();
+            flushPendingSettingsSave();
             isSwitchingProfileRef.current = true;
             setIsSwitchingProfile(true);
             try {
+                const hooks = Array.from(beforeTransitionHooksRef.current);
+                if (hooks.length > 0) {
+                    await Promise.all(hooks.map((hook) => hook().catch(() => undefined)));
+                }
                 await saveGateRef.current.waitForIdle();
                 return await action();
             } finally {
@@ -395,7 +431,7 @@ export const OCRProvider = ({ children }: { children: ReactNode }) => {
                 setIsSwitchingProfile(false);
             }
         },
-        [clearPendingSettingsSave],
+        [flushPendingSettingsSave],
     );
 
     const switchProfile = useCallback(
@@ -488,16 +524,28 @@ export const OCRProvider = ({ children }: { children: ReactNode }) => {
     const applySetupWizardLanguage = useCallback(
         async (input: SetupWizardLanguageInput): Promise<{ created: boolean; installedDictionary: boolean }> =>
             runProfileTransition(async () => {
-                const result = await profileStore.applySetupWizardLanguage(
-                    profileRegistryRef.current,
-                    settingsRef.current,
-                    input,
-                );
-                commitProfileResult(result.registry, result.settings);
-                return {
-                    created: result.created,
-                    installedDictionary: result.installedDictionary,
-                };
+                try {
+                    const result = await profileStore.applySetupWizardLanguage(
+                        profileRegistryRef.current,
+                        settingsRef.current,
+                        input,
+                    );
+                    commitProfileResult(result.registry, result.settings);
+                    return {
+                        created: result.created,
+                        installedDictionary: result.installedDictionary,
+                    };
+                } catch (error) {
+                    if (error instanceof SetupWizardError && error.needsRehydrate) {
+                        try {
+                            const rehydrated = await profileStore.hydrate(readLegacyManatanSettings());
+                            commitProfileResult(rehydrated.registry, rehydrated.settings);
+                        } catch {
+                            // Best-effort rehydration so UI stays aligned with server state.
+                        }
+                    }
+                    throw error;
+                }
             }),
         [commitProfileResult, runProfileTransition],
     );
@@ -553,20 +601,18 @@ export const OCRProvider = ({ children }: { children: ReactNode }) => {
             window.clearTimeout(saveServerSettingsTimeoutRef.current);
         }
 
+        pendingSettingsSaveRef.current = {
+            registry: profileRegistryRef.current,
+            settings,
+        };
+
         saveServerSettingsTimeoutRef.current = window.setTimeout(() => {
-            const startingRegistry = profileRegistryRef.current;
-            const savePromise = profileStore
-                .saveActiveProfileSettings(startingRegistry, settings)
-                .then((updatedRegistry) => {
-                    if (shouldCommitSavedRegistry(startingRegistry, profileRegistryRef.current, updatedRegistry)) {
-                        profileRegistryRef.current = updatedRegistry;
-                        setProfileRegistry(updatedRegistry);
-                    }
-                })
-                .catch((error) => {
-                    console.error('[Manatan Settings] Failed to persist settings to server metadata:', error);
-                });
-            saveGateRef.current.track(savePromise);
+            saveServerSettingsTimeoutRef.current = undefined;
+            const pending = pendingSettingsSaveRef.current;
+            if (pending) {
+                pendingSettingsSaveRef.current = null;
+                enqueueSettingsSave(pending.registry, pending.settings);
+            }
         }, 300);
 
         return () => {
@@ -574,7 +620,7 @@ export const OCRProvider = ({ children }: { children: ReactNode }) => {
                 window.clearTimeout(saveServerSettingsTimeoutRef.current);
             }
         };
-    }, [settings]);
+    }, [enqueueSettingsSave, settings]);
 
     useEffect(() => {
         const theme = COLOR_THEMES[settings.colorTheme] || COLOR_THEMES.blue;
@@ -639,6 +685,7 @@ export const OCRProvider = ({ children }: { children: ReactNode }) => {
             deleteProfile,
             selectOrCreateProfileForLanguage,
             applySetupWizardLanguage,
+            registerBeforeProfileTransition,
             syncActiveProfileDictionaries,
             isSettingsOpen, openSettings, closeSettings,
             isSetupOpen, openSetup, closeSetup,
@@ -662,6 +709,7 @@ export const OCRProvider = ({ children }: { children: ReactNode }) => {
             deleteProfile,
             selectOrCreateProfileForLanguage,
             applySetupWizardLanguage,
+            registerBeforeProfileTransition,
             syncActiveProfileDictionaries,
             isSettingsOpen, openSettings, closeSettings,
             isSetupOpen, openSetup, closeSetup,
