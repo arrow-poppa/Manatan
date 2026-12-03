@@ -1,5 +1,5 @@
 import { Settings } from '@/Manatan/types';
-import { getDictionaries, manageDictionary } from '@/Manatan/utils/api';
+import { apiRequest, getDictionaries, manageDictionary } from '@/Manatan/utils/api';
 import {
     deleteServerMetaValue,
     getServerMetaJson,
@@ -52,6 +52,11 @@ export const createLiveProfileStore = (overrides?: Partial<ProfileStoreDeps>): P
         deleteMeta: deleteServerMetaValue,
         getDictionaries,
         manageDictionary,
+        installLanguageDictionary: (language, options) =>
+            apiRequest<{ status: string; message?: string }>('/api/yomitan/install-language', {
+                method: 'POST',
+                body: options?.additive ? { language, additive: true } : { language },
+            }),
         readDeviceSettings: readDeviceSettingsFromLocalStorage,
         writeDeviceSettings: writeDeviceSettingsToLocalStorage,
         getDefaultSettings,

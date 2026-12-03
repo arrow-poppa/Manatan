@@ -624,6 +624,10 @@ export interface ProfileStoreDeps {
         action: 'Toggle' | 'Reorder',
         payload: { id: number; enabled: boolean } | { order: number[] },
     ) => Promise<{ status: string; message?: string }>;
+    installLanguageDictionary?: (
+        language: YomitanLanguage,
+        options?: { additive?: boolean },
+    ) => Promise<{ status: string; message?: string }>;
     readDeviceSettings: () => DeviceOnlySettings;
     writeDeviceSettings: (settings: DeviceOnlySettings) => void;
     getDefaultSettings: () => Settings;
@@ -649,6 +653,55 @@ export interface ProfileCreateResult extends ProfileSwitchResult {
 export interface ProfileLanguageSelectionResult extends ProfileCreateResult {
     created: boolean;
 }
+
+export interface SetupWizardLanguageInput {
+    language: YomitanLanguage;
+    initialLanguage: YomitanLanguage;
+    isFirstRun: boolean;
+    enableBuiltIn: boolean;
+}
+
+export interface SetupWizardLanguageResult extends ProfileSwitchResult {
+    created: boolean;
+    installedDictionary: boolean;
+}
+
+export interface InFlightSaveGate {
+    track: (promise: Promise<void>) => Promise<void>;
+    waitForIdle: () => Promise<void>;
+}
+
+export const createInFlightSaveGate = (): InFlightSaveGate => {
+    let inFlight: Promise<void> | null = null;
+
+    const track = (promise: Promise<void>): Promise<void> => {
+        const settled = promise
+            .catch(() => {
+                // Callers handle their own errors; gate tracks settlement only.
+            })
+            .finally(() => {
+                if (inFlight === settled) {
+                    inFlight = null;
+                }
+            });
+        inFlight = settled;
+        return settled;
+    };
+
+    const waitForIdle = async (): Promise<void> => {
+        if (inFlight) {
+            await inFlight;
+        }
+    };
+
+    return { track, waitForIdle };
+};
+
+export const shouldCommitSavedRegistry = (
+    startingRegistry: ProfileRegistry,
+    currentRegistry: ProfileRegistry,
+    updatedRegistry: ProfileRegistry,
+): boolean => currentRegistry === startingRegistry && updatedRegistry !== startingRegistry;
 
 export interface ProfileLnLoadResult {
     settingsByLanguage: Record<string, LNReaderSettings>;
@@ -687,6 +740,11 @@ export interface ProfileStore {
         currentSettings: Settings,
         language: YomitanLanguage,
     ) => Promise<ProfileLanguageSelectionResult>;
+    applySetupWizardLanguage: (
+        registry: ProfileRegistry,
+        currentSettings: Settings,
+        input: SetupWizardLanguageInput,
+    ) => Promise<SetupWizardLanguageResult>;
     loadProfileLnSettings: (
         profileId: string,
         legacyLocalSettings: Record<string, LNReaderSettings>,
@@ -1188,6 +1246,90 @@ export const createProfileStore = (deps: ProfileStoreDeps): ProfileStore => {
         };
     };
 
+    const applySetupWizardLanguage = async (
+        registry: ProfileRegistry,
+        currentSettings: Settings,
+        input: SetupWizardLanguageInput,
+    ): Promise<SetupWizardLanguageResult> => {
+        const { language, initialLanguage, isFirstRun, enableBuiltIn } = input;
+        const shouldSwitchLanguageProfile = !isFirstRun && initialLanguage !== language;
+
+        let workingRegistry = registry;
+        let workingSettings = currentSettings;
+        let created = false;
+        let installedDictionary = false;
+
+        let preInstallDicts: DictionaryMeta[] = [];
+        if (shouldSwitchLanguageProfile) {
+            preInstallDicts = (await deps.getDictionaries()) ?? [];
+        }
+        const preInstallIds = new Set(preInstallDicts.map((dict) => dict.id));
+
+        if (shouldSwitchLanguageProfile) {
+            const selection = await selectOrCreateProfileForLanguage(workingRegistry, workingSettings, language);
+            workingRegistry = selection.registry;
+            workingSettings = selection.settings;
+            created = selection.created;
+        }
+
+        if (enableBuiltIn && (!shouldSwitchLanguageProfile || created)) {
+            if (!deps.installLanguageDictionary) {
+                throw new Error('Dictionary installer is not configured.');
+            }
+            const additive = shouldSwitchLanguageProfile && created;
+            const res = await deps.installLanguageDictionary(language, additive ? { additive: true } : undefined);
+            if (!res || res.status !== 'ok') {
+                throw new Error(res?.message || 'Dictionary install failed.');
+            }
+            installedDictionary = true;
+
+            if (additive) {
+                const postInstallDicts = (await deps.getDictionaries()) ?? [];
+                const newlyInstalledIds = new Set(
+                    postInstallDicts.filter((dict) => !preInstallIds.has(dict.id)).map((dict) => dict.id),
+                );
+
+                let enabledTargetIds = newlyInstalledIds;
+                if (enabledTargetIds.size === 0 && typeof res.message === 'string') {
+                    const alreadyImportedMatch = res.message.match(/^Dictionary '(.+)' is already imported\.$/);
+                    if (alreadyImportedMatch) {
+                        const targetTitle = alreadyImportedMatch[1].trim().toLowerCase();
+                        enabledTargetIds = new Set(
+                            postInstallDicts
+                                .filter((dict) => dict.name.trim().toLowerCase() === targetTitle)
+                                .map((dict) => dict.id),
+                        );
+                    }
+                }
+
+                if (enabledTargetIds.size > 0) {
+                    const toggleOperations: DictionaryManageOperation[] = [];
+                    postInstallDicts.forEach((dict) => {
+                        const shouldEnable = enabledTargetIds.has(dict.id);
+                        if (Boolean(dict.enabled) !== shouldEnable) {
+                            toggleOperations.push({
+                                action: 'Toggle',
+                                payload: { id: dict.id, enabled: shouldEnable },
+                            });
+                        }
+                    });
+                    if (toggleOperations.length > 0) {
+                        await runDictionaryManageOperations(toggleOperations, deps.manageDictionary);
+                    }
+                }
+            }
+
+            await snapshotActiveProfileDictionaries(workingRegistry);
+        }
+
+        return {
+            registry: workingRegistry,
+            settings: workingSettings,
+            created,
+            installedDictionary,
+        };
+    };
+
     const loadProfileLnSettings = async (
         profileId: string,
         legacyLocalSettings: Record<string, LNReaderSettings>,
@@ -1325,6 +1467,7 @@ export const createProfileStore = (deps: ProfileStoreDeps): ProfileStore => {
         renameProfile,
         deleteProfile,
         selectOrCreateProfileForLanguage,
+        applySetupWizardLanguage,
         loadProfileLnSettings,
         saveProfileLnSettings,
         loadAllProfileLnSettingsForSync,

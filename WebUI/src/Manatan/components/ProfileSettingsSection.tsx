@@ -339,6 +339,10 @@ export const ProfileSettingsSection: React.FC<ProfileSettingsSectionProps> = ({ 
                                 ))}
                             </select>
                         </label>
+                        <Typography variant="caption" sx={{ color: '#aaa' }}>
+                            Starts with the current dictionaries; import or toggle dictionaries for this profile after
+                            creating it.
+                        </Typography>
                         <Stack direction="row" spacing={1}>
                             <button
                                 type="button"

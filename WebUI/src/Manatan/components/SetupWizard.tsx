@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 
 import { AppStorage } from '@/lib/storage/AppStorage.ts';
 import { useOCR } from '@/Manatan/context/OCRContext';
-import { apiRequest } from '@/Manatan/utils/api';
 import { YOMITAN_LANGUAGE_OPTIONS } from '@/Manatan/utils/language';
 import type { YomitanLanguage } from '@/Manatan/types';
 
@@ -15,8 +14,7 @@ export const SetupWizard = () => {
     const {
         settings,
         setSettings,
-        selectOrCreateProfileForLanguage,
-        syncActiveProfileDictionaries,
+        applySetupWizardLanguage,
         isSetupOpen,
         closeSetup,
         showProgress,
@@ -61,16 +59,25 @@ export const SetupWizard = () => {
         setErrorMessage(null);
         const shouldSwitchLanguageProfile = !isFirstRun && initialLanguage !== language;
 
-        if (shouldSwitchLanguageProfile) {
+        if (shouldSwitchLanguageProfile || shouldEnableBuiltIn) {
             try {
                 setIsInstalling(true);
-                showProgress('Switching language profile...');
-                await selectOrCreateProfileForLanguage(language);
+                showProgress(
+                    shouldEnableBuiltIn
+                        ? 'Configuring profile and dictionary...'
+                        : 'Switching language profile...',
+                );
+                await applySetupWizardLanguage({
+                    language,
+                    initialLanguage,
+                    isFirstRun,
+                    enableBuiltIn: shouldEnableBuiltIn,
+                });
             } catch (e) {
                 setIsInstalling(false);
-                const message = e instanceof Error ? e.message : 'Failed to switch language profile.';
+                const message = e instanceof Error ? e.message : 'Dictionary install failed.';
                 setErrorMessage(message);
-                showAlert('Profile Error', message);
+                showAlert('Dictionary Error', message);
                 return;
             } finally {
                 closeDialog();
@@ -84,30 +91,6 @@ export const SetupWizard = () => {
             yomitanLanguage: language,
             jimakuApiKey: jimakuKey,
         }));
-
-        if (shouldEnableBuiltIn) {
-            try {
-                setIsInstalling(true);
-                showProgress('Downloading and installing dictionary...');
-                const res = await apiRequest<{ status: string; message?: string }>('/api/yomitan/install-language', {
-                    method: 'POST',
-                    body: { language },
-                });
-                if (res.status !== 'ok') {
-                    throw new Error(res.message || 'Dictionary install failed.');
-                }
-                await syncActiveProfileDictionaries();
-            } catch (e) {
-                setIsInstalling(false);
-                const message = e instanceof Error ? e.message : 'Dictionary install failed.';
-                setErrorMessage(message);
-                showAlert('Dictionary Error', message);
-                return;
-            } finally {
-                closeDialog();
-            }
-            setIsInstalling(false);
-        }
 
         AppStorage.local.setItem(SETUP_KEY, 'true');
         setIsFirstRun(false);
