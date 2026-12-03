@@ -129,4 +129,42 @@ describe('secretStore', () => {
             spy.mockRestore();
         }
     });
+
+    it('preserves existing secrets when getItem throws during set even if setItem works', () => {
+        const backing = new Map<string, string>();
+        backing.set(SECRET_STORAGE_KEY, JSON.stringify({ version: 1, secrets: { openai: 'sk-seeded' } }));
+        let throwOnGet = true;
+        const setItemSpy = vi.fn((key: string, value: string) => {
+            backing.set(key, value);
+        });
+        const flakyStorage: Storage = {
+            get length() {
+                return backing.size;
+            },
+            clear() {
+                backing.clear();
+            },
+            key(index: number) {
+                return Array.from(backing.keys())[index] ?? null;
+            },
+            getItem(key: string) {
+                if (throwOnGet) {
+                    throw new Error('Transient read failure');
+                }
+                return backing.get(key) ?? null;
+            },
+            setItem: setItemSpy,
+            removeItem(key: string) {
+                backing.delete(key);
+            },
+        };
+
+        const store = createSecretStore(() => flakyStorage);
+        expect(store.set('gemini', 'sk-new')).toBe(false);
+        expect(setItemSpy).not.toHaveBeenCalled();
+
+        throwOnGet = false;
+        expect(store.get('openai')).toBe('sk-seeded');
+        expect(store.get('gemini')).toBeNull();
+    });
 });

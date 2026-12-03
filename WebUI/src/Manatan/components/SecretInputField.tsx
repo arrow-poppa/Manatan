@@ -57,9 +57,9 @@ const errorCaptionStyle: React.CSSProperties = {
     color: '#e74c3c',
 };
 
-const supportsCssTextSecurity = (): boolean => {
+export const supportsCssTextSecurity = (): boolean => {
     if (typeof CSS === 'undefined' || typeof CSS.supports !== 'function') {
-        return true;
+        return false;
     }
     return CSS.supports('-webkit-text-security', 'disc') || CSS.supports('text-security', 'disc');
 };

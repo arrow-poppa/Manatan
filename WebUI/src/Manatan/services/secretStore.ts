@@ -29,12 +29,20 @@ const getDefaultStorage = (): Storage | null => {
 };
 
 const readSecretMap = (storage: Storage): Record<string, string> => {
+    // Let storage.getItem errors propagate so callers abort writes instead of overwriting existing secrets.
     const raw = storage.getItem(SECRET_STORAGE_KEY);
     if (!raw) {
         return {};
     }
 
-    const parsed: unknown = JSON.parse(raw);
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(raw);
+    } catch {
+        // Malformed JSON is unrecoverable; treat as empty map.
+        return {};
+    }
+
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
         return {};
     }
@@ -139,12 +147,7 @@ export const createSecretStore = (resolveStorage: () => Storage | null = getDefa
             if (!storage) {
                 return false;
             }
-            let map: Record<string, string> = {};
-            try {
-                map = readSecretMap(storage);
-            } catch {
-                map = {};
-            }
+            const map = readSecretMap(storage);
             map[id] = value;
             writeSecretMap(storage, map);
             return true;
