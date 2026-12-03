@@ -142,9 +142,9 @@ describe('useLnSettings profile transition flush', () => {
         });
 
         // First transition flush rejects -> switch aborts, profile stays on default, edit stays pending.
-        await expect(
-            Promise.all(Array.from(mockRefs.beforeTransitionHooks).map((hook) => hook())),
-        ).rejects.toThrow('Server offline');
+        await expect(Promise.all(Array.from(mockRefs.beforeTransitionHooks).map((hook) => hook()))).rejects.toThrow(
+            'Server offline',
+        );
         expect(savedByProfile.default.ja.lnFontSize).toBe(18);
 
         // Retry transition flush -> succeeds and persists the preserved edit (33).

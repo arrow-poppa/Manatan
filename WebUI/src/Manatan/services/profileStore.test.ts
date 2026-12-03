@@ -1139,10 +1139,7 @@ describe('profileStore', () => {
             language: 'spanish',
             switchToNew: false,
         });
-        harness.meta.set(
-            getProfileDictionariesMetaKey('spanish'),
-            JSON.stringify(buildDictionaryStateSnapshot([])),
-        );
+        harness.meta.set(getProfileDictionariesMetaKey('spanish'), JSON.stringify(buildDictionaryStateSnapshot([])));
 
         const storeWithNullDicts = createProfileStore({
             getMetaMap: async () => Object.fromEntries(harness.meta.entries()),

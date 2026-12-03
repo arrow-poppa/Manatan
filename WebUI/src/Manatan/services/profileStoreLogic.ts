@@ -217,6 +217,19 @@ export const createDefaultRegistry = (language: YomitanLanguage, now: number): P
     profiles: [createDefaultProfileRecord(language, now)],
 });
 
+const PROFILE_ID_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
+const RESERVED_OBJECT_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
+
+export const isSafeProfileId = (value: unknown): value is string =>
+    typeof value === 'string' &&
+    PROFILE_ID_PATTERN.test(value) &&
+    value !== '.' &&
+    value !== '..' &&
+    !RESERVED_OBJECT_KEYS.has(value.toLowerCase());
+
+export const isSafeMapKey = (value: unknown): value is string =>
+    typeof value === 'string' && value.length > 0 && !RESERVED_OBJECT_KEYS.has(value.toLowerCase());
+
 const sanitizeProfileIdSegment = (raw: string): string => {
     const cleaned = raw
         .trim()
@@ -240,19 +253,6 @@ export const generateUniqueProfileId = (name: string, existingIds: ReadonlySet<s
     }
     return `${candidateBase}-${suffix}`;
 };
-
-const PROFILE_ID_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
-const RESERVED_OBJECT_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
-
-export const isSafeProfileId = (value: unknown): value is string =>
-    typeof value === 'string' &&
-    PROFILE_ID_PATTERN.test(value) &&
-    value !== '.' &&
-    value !== '..' &&
-    !RESERVED_OBJECT_KEYS.has(value.toLowerCase());
-
-export const isSafeMapKey = (value: unknown): value is string =>
-    typeof value === 'string' && value.length > 0 && !RESERVED_OBJECT_KEYS.has(value.toLowerCase());
 
 const createNullProtoMap = <T>(): Record<string, T> => Object.create(null) as Record<string, T>;
 
@@ -747,10 +747,7 @@ export interface InFlightSaveGate {
     waitForIdle: () => Promise<void>;
 }
 
-const runWithAbortTimeout = async <T>(
-    task: (signal: AbortSignal) => Promise<T>,
-    timeoutMs: number,
-): Promise<T> => {
+const runWithAbortTimeout = async <T>(task: (signal: AbortSignal) => Promise<T>, timeoutMs: number): Promise<T> => {
     const controller = new AbortController();
     let timerId: ReturnType<typeof setTimeout> | undefined;
 
