@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import IconButton from '@mui/material/IconButton';
 import ClearIcon from '@mui/icons-material/Clear';
 import VisibilityIcon from '@mui/icons-material/Visibility';
@@ -42,9 +42,26 @@ const inputStyle: React.CSSProperties = {
     paddingRight: '72px',
 };
 
+const maskedInputStyle: React.CSSProperties = {
+    ...inputStyle,
+    WebkitTextSecurity: 'disc',
+} as React.CSSProperties;
+
 const captionStyle: React.CSSProperties = {
     fontSize: '0.8em',
     color: '#aaa',
+};
+
+const errorCaptionStyle: React.CSSProperties = {
+    fontSize: '0.8em',
+    color: '#e74c3c',
+};
+
+const supportsCssTextSecurity = (): boolean => {
+    if (typeof CSS === 'undefined' || typeof CSS.supports !== 'function') {
+        return true;
+    }
+    return CSS.supports('-webkit-text-security', 'disc') || CSS.supports('text-security', 'disc');
 };
 
 export const SecretInputField: React.FC<SecretInputFieldProps> = ({
@@ -59,29 +76,54 @@ export const SecretInputField: React.FC<SecretInputFieldProps> = ({
 }) => {
     const [value, setValue] = useState<string>(() => store.get(secretId) ?? '');
     const [visible, setVisible] = useState<boolean>(false);
+    const [saveError, setSaveError] = useState<boolean>(false);
+    const useCssMasking = useMemo(() => supportsCssTextSecurity(), []);
 
     useEffect(() => {
         setValue(store.get(secretId) ?? '');
         setVisible(false);
+        setSaveError(false);
     }, [secretId, store]);
 
     const handleValueChange = (nextValue: string) => {
-        setValue(nextValue);
         if (nextValue.length > 0) {
-            store.set(secretId, nextValue);
+            const saved = store.set(secretId, nextValue);
+            if (!saved) {
+                setSaveError(true);
+                setValue(store.get(secretId) ?? '');
+                onChange?.(store.has(secretId));
+                return;
+            }
+            setSaveError(false);
+            setValue(nextValue);
             onChange?.(true);
-        } else {
-            store.delete(secretId);
-            onChange?.(false);
+            return;
         }
+
+        const deleted = store.delete(secretId);
+        setSaveError(!deleted);
+        if (deleted) {
+            setValue('');
+        } else {
+            setValue(store.get(secretId) ?? '');
+        }
+        onChange?.(store.has(secretId));
     };
 
     const handleClear = () => {
-        store.delete(secretId);
+        const deleted = store.delete(secretId);
+        if (!deleted) {
+            setSaveError(true);
+            return;
+        }
+        setSaveError(false);
         setValue('');
         setVisible(false);
         onChange?.(false);
     };
+
+    const shouldMaskWithPasswordFallback = !visible && !useCssMasking;
+    const effectiveInputStyle = !visible && useCssMasking ? maskedInputStyle : inputStyle;
 
     return (
         <div style={fieldContainerStyle}>
@@ -91,14 +133,18 @@ export const SecretInputField: React.FC<SecretInputFieldProps> = ({
             <div style={inputWrapperStyle}>
                 <input
                     id={id}
-                    type={visible ? 'text' : 'password'}
+                    type={shouldMaskWithPasswordFallback ? 'password' : 'text'}
                     value={value}
                     onChange={(event) => handleValueChange(event.target.value)}
                     placeholder={placeholder}
                     disabled={disabled}
-                    autoComplete="off"
+                    autoComplete={shouldMaskWithPasswordFallback ? 'new-password' : 'off'}
+                    autoCorrect="off"
+                    autoCapitalize="off"
                     spellCheck={false}
-                    style={inputStyle}
+                    data-lpignore="true"
+                    data-1p-ignore="true"
+                    style={effectiveInputStyle}
                 />
                 <div style={inputActionsStyle}>
                     <IconButton
@@ -122,6 +168,11 @@ export const SecretInputField: React.FC<SecretInputFieldProps> = ({
                 </div>
             </div>
             <div style={captionStyle}>Stored on this device only</div>
+            {saveError && (
+                <div role="alert" style={errorCaptionStyle}>
+                    Could not save on this device
+                </div>
+            )}
             {helperText && <div style={captionStyle}>{helperText}</div>}
         </div>
     );
