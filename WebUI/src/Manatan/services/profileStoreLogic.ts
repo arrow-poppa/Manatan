@@ -914,10 +914,7 @@ export const createProfileStore = (deps: ProfileStoreDeps): ProfileStore => {
         }
 
         // 2. Load incoming profile snapshot (falling back to mirror if missing) and dictionary state.
-        const rawIncomingSnapshot = await deps.getMetaJson<Partial<Settings> | null>(
-            incomingProfile.settingsKey,
-            null,
-        );
+        const rawIncomingSnapshot = await deps.getMetaJson<Partial<Settings> | null>(incomingProfile.settingsKey, null);
         let fallbackSnapshot = rawIncomingSnapshot;
         if (!fallbackSnapshot) {
             fallbackSnapshot = await deps.getMetaJson<Partial<Settings> | null>(MANATAN_SETTINGS_META_KEY, null);

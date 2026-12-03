@@ -70,6 +70,22 @@ const selectStyle: React.CSSProperties = {
     color: 'white',
 };
 
+const primaryFieldLabelStyle: React.CSSProperties = {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '8px',
+    fontSize: '0.9em',
+    color: '#ccc',
+};
+
+const fieldLabelStyle: React.CSSProperties = {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '6px',
+    fontSize: '0.85em',
+    color: '#ccc',
+};
+
 const getErrorMessage = (error: unknown, fallback: string): string =>
     error instanceof Error && error.message ? error.message : fallback;
 
@@ -211,24 +227,24 @@ export const ProfileSettingsSection: React.FC<ProfileSettingsSectionProps> = ({ 
             <h3>Settings Profiles</h3>
             <div style={sectionBoxStyle}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    <label htmlFor="manatanProfileSelect" style={{ fontSize: '0.9em', color: '#ccc' }}>
+                    <label htmlFor="manatanProfileSelect" style={primaryFieldLabelStyle}>
                         Active Profile
+                        <select
+                            id="manatanProfileSelect"
+                            value={activeProfileId}
+                            disabled={isSwitchingProfile}
+                            onChange={(event) => {
+                                handleSwitchChange(event.target.value);
+                            }}
+                            style={selectStyle}
+                        >
+                            {profiles.map((profile) => (
+                                <option key={profile.id} value={profile.id}>
+                                    {`${profile.name} (${getYomitanLanguageLabel(profile.language)})`}
+                                </option>
+                            ))}
+                        </select>
                     </label>
-                    <select
-                        id="manatanProfileSelect"
-                        value={activeProfileId}
-                        disabled={isSwitchingProfile}
-                        onChange={(event) => {
-                            handleSwitchChange(event.target.value);
-                        }}
-                        style={selectStyle}
-                    >
-                        {profiles.map((profile) => (
-                            <option key={profile.id} value={profile.id}>
-                                {`${profile.name} (${getYomitanLanguageLabel(profile.language)})`}
-                            </option>
-                        ))}
-                    </select>
                     <Typography variant="caption" sx={{ color: '#aaa' }}>
                         Each profile stores its study language, dictionary toggles and order, Anki mapping, and reader
                         settings. Device-only layout settings and API keys stay shared on this device.
@@ -287,10 +303,8 @@ export const ProfileSettingsSection: React.FC<ProfileSettingsSectionProps> = ({ 
                         <Typography variant="subtitle2" sx={{ color: '#ddd' }}>
                             Create Profile
                         </Typography>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                            <label htmlFor="manatanNewProfileName" style={{ fontSize: '0.85em', color: '#ccc' }}>
-                                Profile Name
-                            </label>
+                        <label htmlFor="manatanNewProfileName" style={fieldLabelStyle}>
+                            Profile Name
                             <input
                                 id="manatanNewProfileName"
                                 type="text"
@@ -302,11 +316,9 @@ export const ProfileSettingsSection: React.FC<ProfileSettingsSectionProps> = ({ 
                                 placeholder="e.g. Spanish"
                                 disabled={isSwitchingProfile}
                             />
-                        </div>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                            <label htmlFor="manatanNewProfileLanguage" style={{ fontSize: '0.85em', color: '#ccc' }}>
-                                Learning Language
-                            </label>
+                        </label>
+                        <label htmlFor="manatanNewProfileLanguage" style={fieldLabelStyle}>
+                            Learning Language
                             <select
                                 id="manatanNewProfileLanguage"
                                 value={languageInput}
@@ -326,7 +338,7 @@ export const ProfileSettingsSection: React.FC<ProfileSettingsSectionProps> = ({ 
                                     </option>
                                 ))}
                             </select>
-                        </div>
+                        </label>
                         <Stack direction="row" spacing={1}>
                             <button
                                 type="button"
@@ -353,10 +365,8 @@ export const ProfileSettingsSection: React.FC<ProfileSettingsSectionProps> = ({ 
                         <Typography variant="subtitle2" sx={{ color: '#ddd' }}>
                             Duplicate Profile
                         </Typography>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                            <label htmlFor="manatanDuplicateProfileName" style={{ fontSize: '0.85em', color: '#ccc' }}>
-                                New Profile Name
-                            </label>
+                        <label htmlFor="manatanDuplicateProfileName" style={fieldLabelStyle}>
+                            New Profile Name
                             <input
                                 id="manatanDuplicateProfileName"
                                 type="text"
@@ -365,7 +375,7 @@ export const ProfileSettingsSection: React.FC<ProfileSettingsSectionProps> = ({ 
                                 placeholder="Enter profile name"
                                 disabled={isSwitchingProfile}
                             />
-                        </div>
+                        </label>
                         <Stack direction="row" spacing={1}>
                             <button
                                 type="button"
@@ -392,10 +402,8 @@ export const ProfileSettingsSection: React.FC<ProfileSettingsSectionProps> = ({ 
                         <Typography variant="subtitle2" sx={{ color: '#ddd' }}>
                             Rename Profile
                         </Typography>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                            <label htmlFor="manatanRenameProfileName" style={{ fontSize: '0.85em', color: '#ccc' }}>
-                                Profile Name
-                            </label>
+                        <label htmlFor="manatanRenameProfileName" style={fieldLabelStyle}>
+                            Profile Name
                             <input
                                 id="manatanRenameProfileName"
                                 type="text"
@@ -404,7 +412,7 @@ export const ProfileSettingsSection: React.FC<ProfileSettingsSectionProps> = ({ 
                                 placeholder="Enter new name"
                                 disabled={isSwitchingProfile}
                             />
-                        </div>
+                        </label>
                         <Stack direction="row" spacing={1}>
                             <button
                                 type="button"

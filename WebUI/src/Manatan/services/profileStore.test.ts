@@ -75,7 +75,7 @@ const createHarness = (options?: {
             callLog.push('getMetaMap');
             return Object.fromEntries(meta.entries());
         },
-        getMetaJson: async <T,>(key: string, fallback: T): Promise<T> => {
+        getMetaJson: async <T>(key: string, fallback: T): Promise<T> => {
             callLog.push(`getMeta:${key}`);
             const raw = meta.get(key);
             if (!raw) {
@@ -83,7 +83,7 @@ const createHarness = (options?: {
             }
             return JSON.parse(raw) as T;
         },
-        setMetaJson: async <T,>(key: string, value: T): Promise<void> => {
+        setMetaJson: async <T>(key: string, value: T): Promise<void> => {
             callLog.push(`setMeta:${key}`);
             options?.onSetMeta?.(key, value);
             meta.set(key, JSON.stringify(value));
@@ -237,9 +237,8 @@ describe('profileStore', () => {
         expect(duplicated.settings.yomitanLanguage).toBe('spanish');
         expect(duplicated.settings.ankiDeck).toBe('ES::Mining');
 
-        const duplicatedLn = JSON.parse(
-            harness.meta.get(getProfileLnSettingsMetaKey('spanish-alt')) ?? '{}',
-        ) as Record<string, LNReaderSettings>;
+        const duplicatedLnRaw = harness.meta.get(getProfileLnSettingsMetaKey('spanish-alt')) ?? '{}';
+        const duplicatedLn = JSON.parse(duplicatedLnRaw) as Record<string, LNReaderSettings>;
         expect(duplicatedLn.es.lnFontSize).toBe(24);
 
         // Rename duplicated profile.
@@ -409,9 +408,7 @@ describe('profileStore', () => {
         );
 
         // Mirror and registry rolled back to default profile.
-        const registryAfterFailure = JSON.parse(
-            harness.meta.get(MANATAN_PROFILES_META_KEY) ?? '{}',
-        ) as ProfileRegistry;
+        const registryAfterFailure = JSON.parse(harness.meta.get(MANATAN_PROFILES_META_KEY) ?? '{}') as ProfileRegistry;
         const mirrorAfterFailure = JSON.parse(harness.meta.get(MANATAN_SETTINGS_META_KEY) ?? '{}') as Settings;
         expect(registryAfterFailure.activeProfileId).toBe(DEFAULT_PROFILE_ID);
         expect(mirrorAfterFailure.yomitanLanguage).toBe('japanese');
