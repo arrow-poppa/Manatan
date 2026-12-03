@@ -217,6 +217,8 @@ export const createDefaultRegistry = (language: YomitanLanguage, now: number): P
     profiles: [createDefaultProfileRecord(language, now)],
 });
 
+const MAX_PROFILE_ID_LENGTH = 64;
+const MAX_PROFILE_ID_ATTEMPTS = 10_000;
 const PROFILE_ID_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
 const RESERVED_OBJECT_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 
@@ -235,7 +237,9 @@ const sanitizeProfileIdSegment = (raw: string): string => {
         .trim()
         .toLowerCase()
         .replace(/[^a-z0-9_-]+/g, '-')
-        .replace(/^-+|-+$/g, '');
+        .replace(/^-+|-+$/g, '')
+        .slice(0, MAX_PROFILE_ID_LENGTH)
+        .replace(/-+$/g, '');
     return cleaned || 'profile';
 };
 
@@ -247,11 +251,17 @@ export const generateUniqueProfileId = (name: string, existingIds: ReadonlySet<s
         return candidateBase;
     }
 
-    let suffix = 2;
-    while (existingIds.has(`${candidateBase}-${suffix}`) || !isSafeProfileId(`${candidateBase}-${suffix}`)) {
-        suffix += 1;
+    for (let suffix = 2; suffix < MAX_PROFILE_ID_ATTEMPTS + 2; suffix += 1) {
+        const suffixPart = `-${suffix}`;
+        const maxBaseLength = MAX_PROFILE_ID_LENGTH - suffixPart.length;
+        const truncatedBase = candidateBase.slice(0, maxBaseLength).replace(/-+$/g, '') || 'profile';
+        const candidate = `${truncatedBase}${suffixPart}`;
+        if (!existingIds.has(candidate) && isSafeProfileId(candidate)) {
+            return candidate;
+        }
     }
-    return `${candidateBase}-${suffix}`;
+
+    throw new Error(`Unable to generate a unique profile ID for "${name}" after ${MAX_PROFILE_ID_ATTEMPTS} attempts.`);
 };
 
 const createNullProtoMap = <T>(): Record<string, T> => Object.create(null) as Record<string, T>;

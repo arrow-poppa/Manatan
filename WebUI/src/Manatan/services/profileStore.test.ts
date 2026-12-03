@@ -9,6 +9,7 @@ import {
     DEFAULT_PROFILE_ID,
     DEVICE_ONLY_SETTINGS_KEYS,
     DeviceOnlySettings,
+    generateUniqueProfileId,
     getProfileDictionariesMetaKey,
     getProfileLnSettingsMetaKey,
     getProfileSettingsMetaKey,
@@ -1217,5 +1218,49 @@ describe('profileStore', () => {
         await harness.store.saveActiveProfileSettings(created.registry, { ...DEFAULT_SETTINGS });
         expect(secretStore.get('ai.openai')).toBe(secretValue);
         expect(secretStore.get('ai.gemini')).toBe(`${secretValue}-gemini`);
+    });
+
+    it('truncates long profile IDs at 63/64/65-char boundaries without looping on collisions', () => {
+        const existing = new Set<string>(['default']);
+
+        // 64-char name created three times: fits in 64 chars each time.
+        const name64 = 'a'.repeat(64);
+        const first64 = generateUniqueProfileId(name64, existing);
+        expect(first64).toBe('a'.repeat(64));
+        expect(first64.length).toBe(64);
+        existing.add(first64);
+
+        const second64 = generateUniqueProfileId(name64, existing);
+        expect(second64).toBe(`${'a'.repeat(62)}-2`);
+        expect(second64.length).toBe(64);
+        existing.add(second64);
+
+        const third64 = generateUniqueProfileId(name64, existing);
+        expect(third64).toBe(`${'a'.repeat(62)}-3`);
+        expect(third64.length).toBe(64);
+        existing.add(third64);
+
+        // 63-char name (including a trailing hyphen after truncation): strips trailing '-' before suffix.
+        const name63 = `${'b'.repeat(61)}-x`;
+        expect(name63.length).toBe(63);
+        const first63 = generateUniqueProfileId(name63, existing);
+        expect(first63).toBe(name63);
+        existing.add(first63);
+
+        const second63 = generateUniqueProfileId(name63, existing);
+        expect(second63).toBe(`${'b'.repeat(61)}-2`);
+        expect(second63.length).toBe(63);
+        existing.add(second63);
+
+        // 65-char name: truncated to 64 chars on first create and suffixed within 64 chars on collision.
+        const name65 = 'c'.repeat(65);
+        const first65 = generateUniqueProfileId(name65, existing);
+        expect(first65).toBe('c'.repeat(64));
+        expect(first65.length).toBe(64);
+        existing.add(first65);
+
+        const second65 = generateUniqueProfileId(name65, existing);
+        expect(second65).toBe(`${'c'.repeat(62)}-2`);
+        expect(second65.length).toBe(64);
     });
 });
