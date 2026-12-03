@@ -33,10 +33,11 @@ Short record of fork-level product, architecture, and workflow decisions.
 - **Decision:** Store Stage 2 settings profiles in Suwayomi global metadata using the v6-compatible layout discovered during Stage R: `manatan_profiles_v1` (profile index + active profile ID), `manatan_profile_settings_v1:<id>` (each profile's settings blob), and a `manatan_settings_v1` mirror of the active profile.
 - **Rationale:** Keeps the index compact, avoids duplicating large settings blobs inside one monolithic key, preserves backwards compatibility with `manatan_settings_v1` consumers and rollback paths, and matches the established v6 schema.
 - **Rejected alternatives:** Storing every profile's full settings blob inside a single `manatan_profiles_v1` JSON array.
+- **Profiles implementation note:** Because this server does not implement v6's `/api/popup-dictionary/profile`, per-profile dictionary enable/priority state is stored in global metadata under `manatan_profile_dictionaries_v1:<dictionaryProfileId>` and applied on switch via `POST /api/yomitan/manage` (`Toggle`/`Reorder`, never `/api/yomitan/reset`). Device/window-only keys (`DEVICE_ONLY_SETTINGS_KEYS`) are stripped from profile snapshots and stored locally in `localStorage` (`manatan.device_settings.v1`). LN reader settings are namespaced under `manatan_ln_settings_by_language_v1:<profileId>` with a mirror on `manatan_ln_settings_by_language_v1` and `profile:<profileId>:<lang>` keys carried by `SyncService`.
 
 ### ADR-06: Device-Local `secretStore` for BYOK API Keys
 - **Date:** 2026-12-02
-- **Decision:** Store all fork BYOK API keys (AI explanations, AI subtitles) exclusively on-device in `localStorage` (`manatan.secrets.v1` via planned `WebUI/src/Manatan/services/secretStore.ts`), shared across profiles, and call provider endpoints directly from the WebUI via `fetch`.
+- **Decision:** Store all fork BYOK API keys (AI explanations, AI subtitles) exclusively on-device in `localStorage` (`manatan.secrets.v1` via `WebUI/src/Manatan/services/secretStore.ts`), shared across profiles, and call provider endpoints directly from the WebUI via `fetch`.
 - **Rationale:** The Rust server binds `0.0.0.0` with no authentication and mirrored-origin CORS (`bin/manatan/src/main.rs:1191-1225`), and Suwayomi global metadata is exported in backups/sync and wiped on reset. Storing or proxying keys server-side would expose user credentials.
 - **Rejected alternatives:** Storing BYOK keys in `manatan_settings_v1` / profile metadata or proxying LLM/ASR requests through the Rust server.
 
