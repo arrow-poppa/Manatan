@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getDefaultLnSettings, LNReaderSettings } from '@/features/ln/reader/utils/lnSettings';
 import {
     buildDictionaryStateSnapshot,
+    createInFlightSaveGate,
     createProfileStore,
     DEFAULT_PROFILE_ID,
     DEVICE_ONLY_SETTINGS_KEYS,
@@ -16,6 +17,7 @@ import {
     normalizeSavedSettings,
     ProfileRegistry,
     ProfileStoreDeps,
+    shouldCommitSavedRegistry,
     stripDeviceOnlySettings,
 } from '@/Manatan/services/profileStoreLogic';
 import { secretStore } from '@/Manatan/services/secretStore';
@@ -28,6 +30,7 @@ interface Harness {
     dictionaries: DictionaryMeta[];
     deviceSettings: DeviceOnlySettings;
     manageMock: ReturnType<typeof vi.fn>;
+    installMock: ReturnType<typeof vi.fn>;
     resetMock: ReturnType<typeof vi.fn>;
     store: ReturnType<typeof createProfileStore>;
 }
@@ -37,6 +40,7 @@ const createHarness = (options?: {
     initialDictionaries?: DictionaryMeta[];
     initialDeviceSettings?: DeviceOnlySettings;
     manageImpl?: ProfileStoreDeps['manageDictionary'];
+    installImpl?: NonNullable<ProfileStoreDeps['installLanguageDictionary']>;
     onSetMeta?: (key: string, value: unknown) => void;
 }): Harness => {
     const meta = new Map<string, string>();
@@ -70,6 +74,26 @@ const createHarness = (options?: {
 
     const manageMock = vi.fn(options?.manageImpl ?? defaultManage);
 
+    const defaultInstall: NonNullable<ProfileStoreDeps['installLanguageDictionary']> = async (
+        language,
+        installOpts,
+    ) => {
+        callLog.push(`install:${language}:${installOpts?.additive ? 'additive' : 'default'}`);
+        const nextId = dictionaries.reduce((max, dict) => Math.max(max, dict.id), 0) + 1;
+        dictionaries = [
+            ...dictionaries,
+            {
+                id: nextId,
+                name: `Built-in ${language}`,
+                priority: dictionaries.length,
+                enabled: true,
+            },
+        ];
+        return { status: 'ok', message: `Imported Built-in ${language}` };
+    };
+
+    const installMock = vi.fn(options?.installImpl ?? defaultInstall);
+
     const store = createProfileStore({
         getMetaMap: async () => {
             callLog.push('getMetaMap');
@@ -97,6 +121,7 @@ const createHarness = (options?: {
             return dictionaries.map((dict) => ({ ...dict }));
         },
         manageDictionary: manageMock as ProfileStoreDeps['manageDictionary'],
+        installLanguageDictionary: installMock as NonNullable<ProfileStoreDeps['installLanguageDictionary']>,
         readDeviceSettings: () => ({ ...deviceSettings }),
         writeDeviceSettings: (next) => {
             deviceSettings = { ...next };
@@ -119,6 +144,7 @@ const createHarness = (options?: {
             return deviceSettings;
         },
         manageMock,
+        installMock,
         resetMock,
         store,
     };
@@ -490,6 +516,122 @@ describe('profileStore', () => {
         expect(secondSelect.created).toBe(false);
         expect(secondSelect.profile.id).toBe(DEFAULT_PROFILE_ID);
         expect(secondSelect.registry.activeProfileId).toBe(DEFAULT_PROFILE_ID);
+    });
+
+    it('installs additively on new wizard language, isolates dicts, and restores on switch back', async () => {
+        const harness = createHarness({
+            initialMeta: {
+                [MANATAN_SETTINGS_META_KEY]: { yomitanLanguage: 'japanese' },
+            },
+            initialDictionaries: [
+                { id: 1, name: 'JMdict', priority: 0, enabled: true },
+                { id: 2, name: 'Kanjidic', priority: 1, enabled: true },
+            ],
+        });
+
+        const hydrated = await harness.store.hydrate();
+        harness.manageMock.mockClear();
+        harness.installMock.mockClear();
+
+        // Wizard changes language from Japanese to Spanish (new profile).
+        const wizardResult = await harness.store.applySetupWizardLanguage(hydrated.registry, hydrated.settings, {
+            language: 'spanish',
+            initialLanguage: 'japanese',
+            isFirstRun: false,
+            enableBuiltIn: true,
+        });
+
+        expect(wizardResult.created).toBe(true);
+        expect(wizardResult.installedDictionary).toBe(true);
+        expect(wizardResult.registry.activeProfileId).toBe('spanish');
+        expect(harness.installMock).toHaveBeenCalledTimes(1);
+        expect(harness.installMock).toHaveBeenCalledWith('spanish', { additive: true });
+        expect(harness.resetMock).not.toHaveBeenCalled();
+
+        // Only the newly installed Spanish dictionary is enabled; Japanese ones were disabled via Toggle.
+        expect(harness.manageMock).toHaveBeenCalledWith('Toggle', { id: 1, enabled: false });
+        expect(harness.manageMock).toHaveBeenCalledWith('Toggle', { id: 2, enabled: false });
+        expect(harness.dictionaries).toEqual([
+            { id: 1, name: 'JMdict', priority: 0, enabled: false },
+            { id: 2, name: 'Kanjidic', priority: 1, enabled: false },
+            { id: 3, name: 'Built-in spanish', priority: 2, enabled: true },
+        ]);
+
+        // Switching back to default (Japanese) restores JMdict + Kanjidic and disables Spanish.
+        harness.manageMock.mockClear();
+        const backToJapanese = await harness.store.switchProfile(
+            wizardResult.registry,
+            wizardResult.settings,
+            DEFAULT_PROFILE_ID,
+        );
+        expect(backToJapanese.registry.activeProfileId).toBe(DEFAULT_PROFILE_ID);
+        expect(harness.dictionaries).toEqual([
+            { id: 1, name: 'JMdict', priority: 0, enabled: true },
+            { id: 2, name: 'Kanjidic', priority: 1, enabled: true },
+            { id: 3, name: 'Built-in spanish', priority: 2, enabled: false },
+        ]);
+
+        // Selecting an existing language profile in the wizard only switches and does not reinstall.
+        harness.installMock.mockClear();
+        const existingResult = await harness.store.applySetupWizardLanguage(
+            backToJapanese.registry,
+            backToJapanese.settings,
+            {
+                language: 'spanish',
+                initialLanguage: 'japanese',
+                isFirstRun: false,
+                enableBuiltIn: true,
+            },
+        );
+        expect(existingResult.created).toBe(false);
+        expect(existingResult.installedDictionary).toBe(false);
+        expect(existingResult.registry.activeProfileId).toBe('spanish');
+        expect(harness.installMock).not.toHaveBeenCalled();
+        expect(harness.dictionaries).toEqual([
+            { id: 1, name: 'JMdict', priority: 0, enabled: false },
+            { id: 2, name: 'Kanjidic', priority: 1, enabled: false },
+            { id: 3, name: 'Built-in spanish', priority: 2, enabled: true },
+        ]);
+    });
+
+    it('waits for an in-flight settings save before transitioning and ignores stale save registries', async () => {
+        const gate = createInFlightSaveGate();
+        const order: string[] = [];
+
+        let triggerReject: (() => void) | undefined;
+        const pendingSave = new Promise<void>((resolve) => {
+            triggerReject = resolve;
+        }).then(() => Promise.reject(new Error('network blip')));
+
+        gate.track(
+            pendingSave.catch(() => {
+                order.push('save-settled');
+            }),
+        );
+
+        const transitionPromise = gate.waitForIdle().then(() => {
+            order.push('transition-started');
+        });
+
+        await Promise.resolve();
+        expect(order).toEqual([]);
+
+        triggerReject?.();
+        await transitionPromise;
+        expect(order).toEqual(['save-settled', 'transition-started']);
+
+        const harness = createHarness({
+            initialMeta: {
+                [MANATAN_SETTINGS_META_KEY]: { yomitanLanguage: 'japanese' },
+            },
+        });
+        const hydrated = await harness.store.hydrate();
+        const staleUpdated: ProfileRegistry = { ...hydrated.registry };
+        const switchedRegistry: ProfileRegistry = { ...hydrated.registry, activeProfileId: 'spanish' };
+
+        expect(shouldCommitSavedRegistry(hydrated.registry, hydrated.registry, staleUpdated)).toBe(true);
+        expect(shouldCommitSavedRegistry(hydrated.registry, switchedRegistry, staleUpdated)).toBe(false);
+        expect(shouldCommitSavedRegistry(hydrated.registry, hydrated.registry, hydrated.registry)).toBe(false);
     });
 
     it('isolates device-local secrets from profile JSON, global-meta writes, mirror, and sync', async () => {
