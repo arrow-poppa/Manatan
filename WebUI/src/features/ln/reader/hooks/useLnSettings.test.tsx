@@ -104,4 +104,53 @@ describe('useLnSettings profile transition flush', () => {
         expect(mockRefs.saveProfileLnSettings.mock.calls[0][0]).toBe('default');
         expect(savedByProfile.default.ja.lnFontSize).toBe(29);
     });
+
+    it('aborts transition and keeps pending LN edit when flush fails, then succeeds on retry', async () => {
+        const savedByProfile: Record<string, Record<string, LNReaderSettings>> = {
+            default: { ja: { ...getDefaultLnSettings(), lnFontSize: 18 } },
+        };
+        let failFirstSave = true;
+
+        mockRefs.loadProfileLnSettings.mockImplementation(async (profileId: string) => ({
+            settingsByLanguage: savedByProfile[profileId] ?? {},
+            migrated: false,
+        }));
+        mockRefs.saveProfileLnSettings.mockImplementation(
+            async (profileId: string, activeId: string, map: Record<string, LNReaderSettings>) => {
+                expect(typeof activeId).toBe('string');
+                if (failFirstSave) {
+                    failFirstSave = false;
+                    throw new Error('Server offline');
+                }
+                savedByProfile[profileId] = map;
+            },
+        );
+
+        let latestHook: ReturnType<typeof useLnSettings> | null = null;
+        const Harness = () => {
+            latestHook = useLnSettings('ja');
+            return null;
+        };
+
+        await act(async () => {
+            root.render(<Harness />);
+            await Promise.resolve();
+        });
+
+        await act(async () => {
+            latestHook?.updateSetting('lnFontSize', 33);
+        });
+
+        // First transition flush rejects -> switch aborts, profile stays on default, edit stays pending.
+        await expect(
+            Promise.all(Array.from(mockRefs.beforeTransitionHooks).map((hook) => hook())),
+        ).rejects.toThrow('Server offline');
+        expect(savedByProfile.default.ja.lnFontSize).toBe(18);
+
+        // Retry transition flush -> succeeds and persists the preserved edit (33).
+        await act(async () => {
+            await Promise.all(Array.from(mockRefs.beforeTransitionHooks).map((hook) => hook()));
+        });
+        expect(savedByProfile.default.ja.lnFontSize).toBe(33);
+    });
 });

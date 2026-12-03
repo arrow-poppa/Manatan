@@ -15,6 +15,7 @@ const mockStore = vi.hoisted(() => ({
     hydrate: vi.fn(),
     saveActiveProfileSettings: vi.fn(),
     renameProfile: vi.fn(),
+    switchProfile: vi.fn(),
 }));
 
 vi.mock('react-router-dom', () => ({
@@ -41,6 +42,7 @@ vi.mock('@/Manatan/services/profileStore', () => ({
         hydrate: (...args: unknown[]) => mockStore.hydrate(...args),
         saveActiveProfileSettings: (...args: unknown[]) => mockStore.saveActiveProfileSettings(...args),
         renameProfile: (...args: unknown[]) => mockStore.renameProfile(...args),
+        switchProfile: (...args: unknown[]) => mockStore.switchProfile(...args),
     },
 }));
 
@@ -54,6 +56,7 @@ describe('OCRContext pending settings flush on rename', () => {
         mockStore.hydrate.mockReset();
         mockStore.saveActiveProfileSettings.mockReset();
         mockStore.renameProfile.mockReset();
+        mockStore.switchProfile.mockReset();
         container = document.createElement('div');
         document.body.appendChild(container);
         root = createRoot(container);
@@ -117,5 +120,80 @@ describe('OCRContext pending settings flush on rename', () => {
         expect(callOrder).toEqual(['save', 'rename']);
         expect(persistedSettings).not.toBeNull();
         expect((persistedSettings as unknown as Settings).ankiDeck).toBe('Edited::Deck');
+    });
+
+    it('aborts switchProfile when a before-transition hook rejects and keeps the active profile', async () => {
+        const initialSettings: Settings = { ...DEFAULT_SETTINGS, ankiDeck: 'JP::Deck' };
+        const baseRegistry: ProfileRegistry = createDefaultRegistry('japanese', 1_700_000_000_000);
+        const initialRegistry: ProfileRegistry = {
+            ...baseRegistry,
+            profiles: [
+                ...baseRegistry.profiles,
+                {
+                    id: 'spanish',
+                    name: 'Spanish',
+                    language: 'spanish',
+                    settingsKey: 'manatan_profile_settings_v1:spanish',
+                    dictionaryProfileId: 'spanish',
+                    createdAt: 1_700_000_000_001,
+                    updatedAt: 1_700_000_000_001,
+                },
+            ],
+        };
+
+        mockStore.hydrate.mockResolvedValue({
+            registry: initialRegistry,
+            settings: initialSettings,
+            migrated: false,
+        });
+        mockStore.switchProfile.mockResolvedValue({
+            registry: { ...initialRegistry, activeProfileId: 'spanish' },
+            settings: { ...DEFAULT_SETTINGS, yomitanLanguage: 'spanish' },
+        });
+
+        let ocr: ReturnType<typeof useOCR> | null = null;
+        const Consumer = () => {
+            ocr = useOCR();
+            return null;
+        };
+
+        await act(async () => {
+            root.render(
+                <OCRProvider>
+                    <Consumer />
+                </OCRProvider>,
+            );
+            await Promise.resolve();
+        });
+
+        let shouldFail = true;
+        const unregister = (ocr as unknown as ReturnType<typeof useOCR>).registerBeforeProfileTransition(async () => {
+            if (shouldFail) {
+                throw new Error('LN flush failed');
+            }
+        });
+
+        let caught: unknown = null;
+        await act(async () => {
+            try {
+                await ocr?.switchProfile('spanish');
+            } catch (err) {
+                caught = err;
+            }
+        });
+
+        expect(caught).toBeInstanceOf(Error);
+        expect((caught as Error).message).toBe('LN flush failed');
+        expect(mockStore.switchProfile).not.toHaveBeenCalled();
+        expect((ocr as unknown as ReturnType<typeof useOCR>).activeProfileId).toBe(DEFAULT_PROFILE_ID);
+
+        shouldFail = false;
+        await act(async () => {
+            await ocr?.switchProfile('spanish');
+        });
+
+        expect(mockStore.switchProfile).toHaveBeenCalledTimes(1);
+        expect((ocr as unknown as ReturnType<typeof useOCR>).activeProfileId).toBe('spanish');
+        unregister();
     });
 });

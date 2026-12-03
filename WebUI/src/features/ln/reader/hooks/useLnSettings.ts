@@ -33,14 +33,17 @@ export function useLnSettings(language: string | undefined) {
         }
         const pending = pendingSaveRef.current;
         if (pending) {
-            pendingSaveRef.current = null;
-            lnSaveQueueRef.current.enqueue(() =>
-                profileStore
-                    .saveProfileLnSettings(pending.profileId, activeProfileIdRef.current, pending.settingsByLanguage)
-                    .catch((error) => {
-                        console.error('[LNSettings] Failed to persist settings to server metadata:', error);
-                    }),
-            );
+            await lnSaveQueueRef.current.enqueue(async (signal) => {
+                await profileStore.saveProfileLnSettings(
+                    pending.profileId,
+                    activeProfileIdRef.current,
+                    pending.settingsByLanguage,
+                    signal,
+                );
+                if (pendingSaveRef.current === pending) {
+                    pendingSaveRef.current = null;
+                }
+            });
         }
         await lnSaveQueueRef.current.waitForIdle();
     }, []);
@@ -66,7 +69,11 @@ export function useLnSettings(language: string | undefined) {
         hasLoadedInitialSettingsRef.current = false;
 
         const loadSettings = async () => {
-            await flushPendingSave();
+            try {
+                await flushPendingSave();
+            } catch (error) {
+                console.error('[LNSettings] Failed to persist settings to server metadata:', error);
+            }
             if (cancelled) {
                 return;
             }
@@ -98,7 +105,9 @@ export function useLnSettings(language: string | undefined) {
 
         return () => {
             cancelled = true;
-            flushPendingSave();
+            flushPendingSave().catch(() => {
+                // Pending edit remains buffered in ref if unmount flush fails.
+            });
         };
     }, [activeProfileId, flushPendingSave]);
 
@@ -125,7 +134,9 @@ export function useLnSettings(language: string | undefined) {
             };
             saveTimeoutRef.current = window.setTimeout(() => {
                 saveTimeoutRef.current = undefined;
-                flushPendingSave();
+                flushPendingSave().catch(() => {
+                    // Pending edit stays buffered in ref for retry on next edit or transition flush.
+                });
             }, 300);
 
             // Keep legacy local cache in sync for backward compatibility and migration safety.
