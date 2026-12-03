@@ -62,11 +62,10 @@ export const SetupWizard = () => {
         if (shouldSwitchLanguageProfile || shouldEnableBuiltIn) {
             try {
                 setIsInstalling(true);
-                showProgress(
-                    shouldEnableBuiltIn
-                        ? 'Configuring profile and dictionary...'
-                        : 'Switching language profile...',
-                );
+                const progressMessage = shouldEnableBuiltIn
+                    ? 'Configuring profile and dictionary...'
+                    : 'Switching language profile...';
+                showProgress(progressMessage);
                 await applySetupWizardLanguage({
                     language,
                     initialLanguage,
