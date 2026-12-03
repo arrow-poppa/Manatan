@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 
 import { AppStorage } from '@/lib/storage/AppStorage.ts';
 import { useOCR } from '@/Manatan/context/OCRContext';
-import { apiRequest } from '@/Manatan/utils/api';
+import { YOMITAN_LANGUAGE_OPTIONS } from '@/Manatan/utils/language';
 import type { YomitanLanguage } from '@/Manatan/types';
 
 const SETUP_KEY = 'manatan_setup_complete_v1';
@@ -10,53 +10,17 @@ const SETUP_KEY = 'manatan_setup_complete_v1';
 type SetupStep = 'dictionary' | 'language' | 'jimaku';
 type DictionaryChoice = 'builtin' | 'custom';
 
-const languageOptions: { value: YomitanLanguage; label: string }[] = [
-    { value: 'japanese', label: 'Japanese' },
-    { value: 'english', label: 'English' },
-    { value: 'chinese', label: 'Chinese' },
-    { value: 'korean', label: 'Korean' },
-    { value: 'arabic', label: 'Arabic' },
-    { value: 'spanish', label: 'Spanish' },
-    { value: 'french', label: 'French' },
-    { value: 'german', label: 'German' },
-    { value: 'portuguese', label: 'Portuguese' },
-    { value: 'bulgarian', label: 'Bulgarian' },
-    { value: 'cantonese', label: 'Cantonese' },
-    { value: 'czech', label: 'Czech' },
-    { value: 'danish', label: 'Danish' },
-    { value: 'estonian', label: 'Estonian' },
-    { value: 'finnish', label: 'Finnish' },
-    { value: 'georgian', label: 'Georgian' },
-    { value: 'greek', label: 'Greek' },
-    { value: 'hebrew', label: 'Hebrew' },
-    { value: 'hindi', label: 'Hindi' },
-    { value: 'hungarian', label: 'Hungarian' },
-    { value: 'indonesian', label: 'Indonesian' },
-    { value: 'italian', label: 'Italian' },
-    { value: 'kannada', label: 'Kannada' },
-    { value: 'khmer', label: 'Khmer' },
-    { value: 'lao', label: 'Lao' },
-    { value: 'latin', label: 'Latin' },
-    { value: 'latvian', label: 'Latvian' },
-    { value: 'maltese', label: 'Maltese' },
-    { value: 'mongolian', label: 'Mongolian' },
-    { value: 'dutch', label: 'Dutch' },
-    { value: 'norwegian', label: 'Norwegian' },
-    { value: 'persian', label: 'Persian' },
-    { value: 'polish', label: 'Polish' },
-    { value: 'romanian', label: 'Romanian' },
-    { value: 'russian', label: 'Russian' },
-    { value: 'swedish', label: 'Swedish' },
-    { value: 'tagalog', label: 'Tagalog' },
-    { value: 'thai', label: 'Thai' },
-    { value: 'turkish', label: 'Turkish' },
-    { value: 'ukrainian', label: 'Ukrainian' },
-    { value: 'vietnamese', label: 'Vietnamese' },
-    { value: 'welsh', label: 'Welsh' },
-];
-
 export const SetupWizard = () => {
-    const { settings, setSettings, isSetupOpen, closeSetup, showProgress, closeDialog, showAlert } = useOCR();
+    const {
+        settings,
+        setSettings,
+        applySetupWizardLanguage,
+        isSetupOpen,
+        closeSetup,
+        showProgress,
+        closeDialog,
+        showAlert,
+    } = useOCR();
 
     const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
     const isAndroid = /Android/i.test(ua);
@@ -93,28 +57,21 @@ export const SetupWizard = () => {
 
     const finalizeSetup = async () => {
         setErrorMessage(null);
-        const shouldReset = shouldEnableBuiltIn && !isFirstRun && initialLanguage !== language;
-        setSettings((prev) => ({
-            ...prev,
-            enableYomitan: shouldEnableBuiltIn,
-            yomitanLanguage: language,
-            jimakuApiKey: jimakuKey,
-        }));
+        const shouldSwitchLanguageProfile = !isFirstRun && initialLanguage !== language;
 
-        if (shouldEnableBuiltIn) {
+        if (shouldSwitchLanguageProfile || shouldEnableBuiltIn) {
             try {
                 setIsInstalling(true);
-                const progressMessage = shouldReset
-                    ? 'Resetting dictionary database...'
-                    : 'Downloading and installing dictionary...';
+                const progressMessage = shouldEnableBuiltIn
+                    ? 'Configuring profile and dictionary...'
+                    : 'Switching language profile...';
                 showProgress(progressMessage);
-                const res = await apiRequest<{ status: string; message?: string }>(
-                    shouldReset ? '/api/yomitan/reset' : '/api/yomitan/install-language',
-                    { method: 'POST', body: { language } },
-                );
-                if (res.status !== 'ok') {
-                    throw new Error(res.message || 'Dictionary install failed.');
-                }
+                await applySetupWizardLanguage({
+                    language,
+                    initialLanguage,
+                    isFirstRun,
+                    enableBuiltIn: shouldEnableBuiltIn,
+                });
             } catch (e) {
                 setIsInstalling(false);
                 const message = e instanceof Error ? e.message : 'Dictionary install failed.';
@@ -126,6 +83,13 @@ export const SetupWizard = () => {
             }
             setIsInstalling(false);
         }
+
+        setSettings((prev) => ({
+            ...prev,
+            enableYomitan: shouldEnableBuiltIn,
+            yomitanLanguage: language,
+            jimakuApiKey: jimakuKey,
+        }));
 
         AppStorage.local.setItem(SETUP_KEY, 'true');
         setIsFirstRun(false);
@@ -240,7 +204,7 @@ export const SetupWizard = () => {
                                     color: 'white',
                                 }}
                             >
-                                {languageOptions.map((option) => (
+                                {YOMITAN_LANGUAGE_OPTIONS.map((option) => (
                                     <option key={option.value} value={option.value}>
                                         {option.label}
                                     </option>

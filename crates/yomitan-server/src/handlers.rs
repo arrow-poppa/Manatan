@@ -981,6 +981,8 @@ impl std::fmt::Display for DictionaryLanguage {
 #[derive(Deserialize)]
 pub struct LanguageRequest {
     pub language: Option<DictionaryLanguage>,
+    #[serde(default)]
+    pub additive: Option<bool>,
 }
 
 pub fn load_preferred_language(app_state: &AppState) -> Option<DictionaryLanguage> {
@@ -1389,6 +1391,25 @@ pub async fn install_defaults_handler(
     }
 }
 
+fn should_skip_language_install(has_existing_dictionaries: bool, additive: bool) -> bool {
+    has_existing_dictionaries && !additive
+}
+
+fn is_already_imported_error(message: &str) -> bool {
+    message.starts_with("Dictionary '") && message.ends_with("' is already imported.")
+}
+
+fn normalize_language_install_result(
+    result: Result<String, String>,
+    additive: bool,
+) -> Result<String, String> {
+    match result {
+        Ok(msg) => Ok(msg),
+        Err(err) if additive && is_already_imported_error(&err) => Ok(err),
+        Err(err) => Err(err),
+    }
+}
+
 pub async fn install_language_handler(
     State(state): State<ServerState>,
     payload: Option<Json<LanguageRequest>>,
@@ -1396,11 +1417,15 @@ pub async fn install_language_handler(
     let app_state = state.app.clone();
     wait_for_startup_guard(&app_state, "install-language").await;
 
-    let language = resolve_language(&app_state, payload.and_then(|val| val.0.language));
+    let (requested_language, additive) = match payload {
+        Some(Json(req)) => (req.language, req.additive.unwrap_or(false)),
+        None => (None, false),
+    };
+    let language = resolve_language(&app_state, requested_language);
 
     {
         let dicts = app_state.dictionaries.read().expect("lock");
-        if !dicts.is_empty() {
+        if should_skip_language_install(!dicts.is_empty(), additive) {
             store_preferred_language(&app_state, language);
             return Json(json!({ "status": "ok", "message": "Dictionaries already exist." }));
         }
@@ -1409,7 +1434,10 @@ pub async fn install_language_handler(
     info!("📥 [Yomitan] Installing dictionary ({language})...");
     app_state.set_loading(true);
 
-    let res = install_language_internal(app_state.clone(), language).await;
+    let res = normalize_language_install_result(
+        install_language_internal(app_state.clone(), language).await,
+        additive,
+    );
 
     app_state.set_loading(false);
 
@@ -1996,5 +2024,53 @@ pub async fn dict_media_handler(
             (headers, data).into_response()
         }
         Err(_) => (StatusCode::NOT_FOUND, "Not found").into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LanguageRequest, normalize_language_install_result, should_skip_language_install};
+
+    #[test]
+    fn default_install_skips_when_dictionaries_exist() {
+        assert!(should_skip_language_install(true, false));
+        assert!(!should_skip_language_install(false, false));
+    }
+
+    #[test]
+    fn additive_install_does_not_skip_when_dictionaries_exist() {
+        assert!(!should_skip_language_install(true, true));
+        assert!(!should_skip_language_install(false, true));
+    }
+
+    #[test]
+    fn additive_install_treats_duplicate_title_as_ok() {
+        let duplicate_err = Err("Dictionary 'Kty (ES-EN)' is already imported.".to_string());
+        assert_eq!(
+            normalize_language_install_result(duplicate_err.clone(), true),
+            Ok("Dictionary 'Kty (ES-EN)' is already imported.".to_string()),
+        );
+        assert_eq!(
+            normalize_language_install_result(duplicate_err, false),
+            Err("Dictionary 'Kty (ES-EN)' is already imported.".to_string()),
+        );
+
+        let other_err = Err("Network timeout".to_string());
+        assert_eq!(
+            normalize_language_install_result(other_err.clone(), true),
+            other_err,
+        );
+    }
+
+    #[test]
+    fn language_request_defaults_additive_to_none() {
+        let req: LanguageRequest =
+            serde_json::from_str(r#"{"language":"spanish"}"#).expect("valid json");
+        assert_eq!(req.additive, None);
+
+        let additive_req: LanguageRequest =
+            serde_json::from_str(r#"{"language":"spanish","additive":true}"#)
+                .expect("valid json");
+        assert_eq!(additive_req.additive, Some(true));
     }
 }

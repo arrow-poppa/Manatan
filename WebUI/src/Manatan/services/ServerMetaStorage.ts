@@ -1,8 +1,27 @@
 import { requestManager } from '@/lib/requests/RequestManager.ts';
 import { MetaType } from '@/lib/requests/types.ts';
+import {
+    getProfileDictionariesMetaKey,
+    getProfileLnSettingsMetaKey,
+    getProfileSettingsMetaKey,
+    MANATAN_LN_SETTINGS_META_KEY,
+    MANATAN_PROFILE_DICTIONARIES_META_PREFIX,
+    MANATAN_PROFILE_SETTINGS_META_PREFIX,
+    MANATAN_PROFILES_META_KEY,
+    MANATAN_SETTINGS_META_KEY,
+} from '@/Manatan/services/profileStoreLogic';
 
-export const MANATAN_SETTINGS_META_KEY = 'manatan_settings_v1';
-export const MANATAN_LN_SETTINGS_META_KEY = 'manatan_ln_settings_by_language_v1';
+export {
+    getProfileDictionariesMetaKey,
+    getProfileLnSettingsMetaKey,
+    getProfileSettingsMetaKey,
+    MANATAN_LN_SETTINGS_META_KEY,
+    MANATAN_PROFILE_DICTIONARIES_META_PREFIX,
+    MANATAN_PROFILE_SETTINGS_META_PREFIX,
+    MANATAN_PROFILES_META_KEY,
+    MANATAN_SETTINGS_META_KEY,
+};
+
 export const MANATAN_SRS_UI_STATE_META_KEY = 'manatan_srs_ui_state_v1';
 
 const toMetaMap = (nodes?: MetaType[]): Record<string, string> => {
@@ -29,8 +48,28 @@ export const getServerMetaValue = async (key: string): Promise<string | undefine
     return meta[key];
 };
 
-export const setServerMetaValue = async (key: string, value: string): Promise<void> => {
-    await requestManager.setGlobalMetadata(key, value).response;
+export const setServerMetaValue = async (key: string, value: string, signal?: AbortSignal): Promise<void> => {
+    if (signal?.aborted) {
+        throw new Error('Metadata write aborted.');
+    }
+    const req = requestManager.setGlobalMetadata(key, value);
+    if (!signal) {
+        await req.response;
+        return;
+    }
+    const onAbort = () => {
+        req.abortRequest();
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    try {
+        await req.response;
+    } finally {
+        signal.removeEventListener('abort', onAbort);
+    }
+};
+
+export const deleteServerMetaValue = async (key: string): Promise<void> => {
+    await requestManager.deleteGlobalMeta(key).response;
 };
 
 export const getServerMetaJson = async <T>(key: string, fallback: T): Promise<T> => {
@@ -46,6 +85,6 @@ export const getServerMetaJson = async <T>(key: string, fallback: T): Promise<T>
     }
 };
 
-export const setServerMetaJson = async <T>(key: string, value: T): Promise<void> => {
-    await setServerMetaValue(key, JSON.stringify(value));
+export const setServerMetaJson = async <T>(key: string, value: T, signal?: AbortSignal): Promise<void> => {
+    await setServerMetaValue(key, JSON.stringify(value), signal);
 };

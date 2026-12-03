@@ -9,6 +9,7 @@ import { useOCR } from '@/Manatan/context/OCRContext';
 import { COLOR_THEMES, DEFAULT_SETTINGS } from '@/Manatan/types';
 import { apiRequest, getAppVersion, checkForUpdates, triggerAppUpdate, installAppUpdate, getFrequencyDictionaries, getDictionaries } from '@/Manatan/utils/api';
 import { DictionaryManager } from './DictionaryManager';
+import { ProfileSettingsSection } from '@/Manatan/components/ProfileSettingsSection';
 import { getAnkiVersion, getDeckNames, getModelNames, getModelFields, logAnkiError } from '@/Manatan/utils/anki';
 import { ResetButton } from '@/base/components/buttons/ResetButton.tsx';
 import { Hotkey } from '@/features/reader/hotkeys/settings/components/Hotkey.tsx';
@@ -170,8 +171,20 @@ const DOWNSCALE_OPTIONS = [
     { value: '3840', label: '3840' },
 ];
 export const SettingsModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
-    const { settings, setSettings, showConfirm, showAlert, showProgress, closeDialog, showDialog, openSetup } = useOCR();
+    const {
+        settings,
+        setSettings,
+        activeProfileId,
+        syncActiveProfileDictionaries,
+        showConfirm,
+        showAlert,
+        showProgress,
+        closeDialog,
+        showDialog,
+        openSetup,
+    } = useOCR();
     const [localSettings, setLocalSettings] = useState(settings);
+    const prevActiveProfileIdRef = useRef(activeProfileId);
     const [showAdvancedAnki, setShowAdvancedAnki] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [dictManagerKey, setDictManagerKey] = useState(0);
@@ -214,6 +227,14 @@ export const SettingsModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
         [localSettings.animeHotkeys],
     );
     const existingAnimeHotkeys = useMemo(() => Object.values(animeHotkeys).flat(), [animeHotkeys]);
+
+    useEffect(() => {
+        if (prevActiveProfileIdRef.current !== activeProfileId) {
+            prevActiveProfileIdRef.current = activeProfileId;
+            setLocalSettings(settings);
+            setDictManagerKey((p) => p + 1);
+        }
+    }, [activeProfileId, settings]);
 
     useEffect(() => {
         let cancelled = false;
@@ -545,9 +566,10 @@ export const SettingsModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
                     body: { language: localSettings.yomitanLanguage || 'japanese' },
                 });
                 if (res.status === 'ok') {
-                    closeDialog(); 
+                    await syncActiveProfileDictionaries();
+                    closeDialog();
                     showAlert('Success', 'Reset complete.');
-                    setDictManagerKey(p => p + 1);
+                    setDictManagerKey((p) => p + 1);
                 } else throw new Error();
             } catch (e) { closeDialog(); showAlert('Error', 'Failed.'); }
         });
@@ -588,6 +610,7 @@ export const SettingsModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
 
         closeDialog();
         if (successCount > 0) {
+            await syncActiveProfileDictionaries();
             setDictManagerKey((p) => p + 1);
         }
         if (failCount === 0) {
@@ -667,6 +690,9 @@ ${detail}`,
                     <div style={{ textAlign: 'center', marginBottom: '10px', color: '#666', fontSize: '0.9em' }}>
                         Version: {appVersion}
                     </div>
+
+                    {/* --- SETTINGS PROFILES SECTION --- */}
+                    <ProfileSettingsSection onProfileChanged={() => setDictManagerKey((p) => p + 1)} />
 
                     {/* --- POPUP DICTIONARY SECTION --- */}
                     <h3>Popup Dictionary</h3>

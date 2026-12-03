@@ -1,5 +1,15 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode, useMemo, useCallback, useRef } from 'react';
-import { Settings, DEFAULT_SETTINGS, MergeState, OcrBlock, COLOR_THEMES, ServerSettingsData, DictPopupState, OcrStatus, DialogState } from '@/Manatan/types';
+import {
+    Settings,
+    MergeState,
+    OcrBlock,
+    COLOR_THEMES,
+    ServerSettingsData,
+    DictPopupState,
+    OcrStatus,
+    DialogState,
+    YomitanLanguage,
+} from '@/Manatan/types';
 import { useLocation } from 'react-router-dom';
 import {
     AuthCredentials,
@@ -11,17 +21,37 @@ import {
 } from '@/Manatan/utils/api';
 import { requestManager } from '@/lib/requests/RequestManager';
 import { AppStorage } from '@/lib/storage/AppStorage.ts';
-import { normalizeLookupTrigger } from '@/Manatan/utils/lookupTrigger';
+import { profileStore } from '@/Manatan/services/profileStore';
 import {
-    normalizeLegacyTextBoxContextMenuTrigger,
-    normalizeTextBoxContextMenuHotkeys,
-} from '@/Manatan/utils/contextMenuTrigger';
-import { MANATAN_SETTINGS_META_KEY, getServerMetaJson, setServerMetaJson } from '@/Manatan/services/ServerMetaStorage.ts';
+    createDefaultRegistry,
+    createSettingsSaveScheduler,
+    getSettingsWithDefaults,
+    ProfileRecord,
+    ProfileRegistry,
+    SettingsSaveScheduler,
+    SetupWizardError,
+    SetupWizardLanguageInput,
+} from '@/Manatan/services/profileStoreLogic';
 
 interface OCRContextType {
     settings: Settings;
     setSettings: React.Dispatch<React.SetStateAction<Settings>>;
     serverSettings: ServerSettingsData | null;
+    // Settings Profiles
+    profiles: ProfileRecord[];
+    activeProfileId: string;
+    isSwitchingProfile: boolean;
+    switchProfile: (profileId: string) => Promise<void>;
+    createProfile: (input: { name: string; language: YomitanLanguage }) => Promise<ProfileRecord>;
+    duplicateProfile: (sourceProfileId: string, newName: string) => Promise<ProfileRecord>;
+    renameProfile: (profileId: string, newName: string) => Promise<void>;
+    deleteProfile: (profileId: string) => Promise<void>;
+    selectOrCreateProfileForLanguage: (language: YomitanLanguage) => Promise<ProfileRecord>;
+    applySetupWizardLanguage: (
+        input: SetupWizardLanguageInput,
+    ) => Promise<{ created: boolean; installedDictionary: boolean }>;
+    registerBeforeProfileTransition: (hook: () => Promise<void>) => () => void;
+    syncActiveProfileDictionaries: () => Promise<void>;
     // Settings UI State
     isSettingsOpen: boolean;
     openSettings: () => void;
@@ -69,59 +99,6 @@ const OCRContext = createContext<OCRContextType | undefined>(undefined);
 
 const LEGACY_MANATAN_SETTINGS_KEY = 'mangatan_settings_v3';
 
-const isMobileUserAgent = (): boolean => {
-    if (typeof navigator === 'undefined') {
-        return false;
-    }
-
-    return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
-};
-
-const normalizeSavedSettings = (savedSettings?: Partial<Settings> | null): Partial<Settings> => {
-    if (!savedSettings) {
-        return {};
-    }
-
-    const normalizedSettings = { ...savedSettings };
-    if ('brightnessMode' in normalizedSettings) {
-        delete (normalizedSettings as Partial<Record<'brightnessMode', unknown>>).brightnessMode;
-    }
-
-    const legacySettings = normalizedSettings as Partial<Settings> & {
-        textBoxContextMenuHotkey?: string;
-        textBoxContextMenuTrigger?: string;
-    };
-
-    normalizedSettings.yomitanLookupTrigger = normalizeLookupTrigger(normalizedSettings.yomitanLookupTrigger);
-    const normalizedContextMenuHotkeys = normalizeTextBoxContextMenuHotkeys(
-        normalizedSettings.textBoxContextMenuHotkeys ?? legacySettings.textBoxContextMenuHotkey,
-    );
-    normalizedSettings.textBoxContextMenuHotkeys = normalizedContextMenuHotkeys.length
-        ? normalizedContextMenuHotkeys
-        : [normalizeLegacyTextBoxContextMenuTrigger(legacySettings.textBoxContextMenuTrigger)];
-
-    if (normalizedSettings.ankiFieldMap) {
-        normalizedSettings.ankiFieldMap = Object.fromEntries(
-            Object.entries(normalizedSettings.ankiFieldMap).map(([key, value]) => [
-                key,
-                value === 'Definition' ? 'Glossary' : value,
-            ]),
-        );
-    }
-
-    return normalizedSettings;
-};
-
-const getDefaultSettings = (): Settings => ({
-    ...DEFAULT_SETTINGS,
-    mobileMode: isMobileUserAgent(),
-});
-
-const getSettingsWithDefaults = (settings?: Partial<Settings> | null): Settings => ({
-    ...getDefaultSettings(),
-    ...normalizeSavedSettings(settings),
-});
-
 const readLegacyManatanSettings = (): Partial<Settings> | null => {
     try {
         const saved = AppStorage.local.getItem(LEGACY_MANATAN_SETTINGS_KEY);
@@ -142,8 +119,17 @@ export const OCRProvider = ({ children }: { children: ReactNode }) => {
     const serverSettings: ServerSettingsData | null = serverSettingsData?.settings || null;
 
     const [settings, setSettings] = useState<Settings>(() => getSettingsWithDefaults(readLegacyManatanSettings()));
+    const [profileRegistry, setProfileRegistry] = useState<ProfileRegistry>(() =>
+        createDefaultRegistry(settings.yomitanLanguage, Date.now()),
+    );
+    const [isSwitchingProfile, setIsSwitchingProfile] = useState<boolean>(false);
+    const profileRegistryRef = useRef<ProfileRegistry>(profileRegistry);
+    const settingsRef = useRef<Settings>(settings);
+    const isSwitchingProfileRef = useRef<boolean>(false);
+    const saveSchedulerRef = useRef<SettingsSaveScheduler | null>(null);
+    const beforeTransitionHooksRef = useRef<Set<() => Promise<void>>>(new Set());
+    const lastCommittedSettingsRef = useRef<Settings | null>(null);
     const hasHydratedServerSettingsRef = useRef(false);
-    const saveServerSettingsTimeoutRef = useRef<number | undefined>(undefined);
 
     const [isSettingsOpen, setIsSettingsOpen] = useState(false);
     const openSettings = useCallback(() => setIsSettingsOpen(true), []);
@@ -380,24 +366,193 @@ export const OCRProvider = ({ children }: { children: ReactNode }) => {
         showDialog({ type: 'progress', title: 'Processing', message });
     }, [showDialog]);
 
+    if (!saveSchedulerRef.current) {
+        saveSchedulerRef.current = createSettingsSaveScheduler({
+            save: (registry, nextSettings, signal) =>
+                profileStore.saveActiveProfileSettings(registry, nextSettings, signal),
+            getCurrentRegistry: () => profileRegistryRef.current,
+            onRegistryUpdated: (updatedRegistry) => {
+                profileRegistryRef.current = updatedRegistry;
+                setProfileRegistry(updatedRegistry);
+            },
+            onError: (error) => {
+                console.error('[Manatan Settings] Failed to persist settings to server metadata:', error);
+            },
+        });
+    }
+
+    const registerBeforeProfileTransition = useCallback((hook: () => Promise<void>) => {
+        beforeTransitionHooksRef.current.add(hook);
+        return () => {
+            beforeTransitionHooksRef.current.delete(hook);
+        };
+    }, []);
+
+    const commitProfileResult = useCallback((nextRegistry: ProfileRegistry, nextSettings: Settings) => {
+        saveSchedulerRef.current?.clearPending();
+        profileRegistryRef.current = nextRegistry;
+        settingsRef.current = nextSettings;
+        lastCommittedSettingsRef.current = nextSettings;
+        setProfileRegistry(nextRegistry);
+        setSettings(nextSettings);
+    }, []);
+
+    const runProfileTransition = useCallback(async <T,>(action: () => Promise<T>): Promise<T> => {
+        if (isSwitchingProfileRef.current) {
+            throw new Error('Another profile operation is already in progress.');
+        }
+        isSwitchingProfileRef.current = true;
+        setIsSwitchingProfile(true);
+        try {
+            // Flush pending settings edits and registered LN hooks; propagate failures so transition aborts.
+            await saveSchedulerRef.current?.flush();
+            const hooks = Array.from(beforeTransitionHooksRef.current);
+            if (hooks.length > 0) {
+                await Promise.all(hooks.map((hook) => hook()));
+            }
+            return await action();
+        } finally {
+            isSwitchingProfileRef.current = false;
+            setIsSwitchingProfile(false);
+        }
+    }, []);
+
+    const switchProfile = useCallback(
+        async (profileId: string): Promise<void> => {
+            await runProfileTransition(async () => {
+                const result = await profileStore.switchProfile(
+                    profileRegistryRef.current,
+                    settingsRef.current,
+                    profileId,
+                );
+                commitProfileResult(result.registry, result.settings);
+            });
+        },
+        [commitProfileResult, runProfileTransition],
+    );
+
+    const createProfile = useCallback(
+        async (input: { name: string; language: YomitanLanguage }): Promise<ProfileRecord> =>
+            runProfileTransition(async () => {
+                const result = await profileStore.createProfile(profileRegistryRef.current, settingsRef.current, {
+                    name: input.name,
+                    language: input.language,
+                    switchToNew: true,
+                });
+                commitProfileResult(result.registry, result.settings);
+                return result.profile;
+            }),
+        [commitProfileResult, runProfileTransition],
+    );
+
+    const duplicateProfile = useCallback(
+        async (sourceProfileId: string, newName: string): Promise<ProfileRecord> =>
+            runProfileTransition(async () => {
+                const result = await profileStore.duplicateProfile(
+                    profileRegistryRef.current,
+                    settingsRef.current,
+                    sourceProfileId,
+                    newName,
+                    true,
+                );
+                commitProfileResult(result.registry, result.settings);
+                return result.profile;
+            }),
+        [commitProfileResult, runProfileTransition],
+    );
+
+    const renameProfile = useCallback(
+        async (profileId: string, newName: string): Promise<void> => {
+            await runProfileTransition(async () => {
+                const updatedRegistry = await profileStore.renameProfile(
+                    profileRegistryRef.current,
+                    profileId,
+                    newName,
+                );
+                profileRegistryRef.current = updatedRegistry;
+                setProfileRegistry(updatedRegistry);
+            });
+        },
+        [runProfileTransition],
+    );
+
+    const deleteProfile = useCallback(
+        async (profileId: string): Promise<void> => {
+            await runProfileTransition(async () => {
+                const result = await profileStore.deleteProfile(
+                    profileRegistryRef.current,
+                    settingsRef.current,
+                    profileId,
+                );
+                commitProfileResult(result.registry, result.settings);
+            });
+        },
+        [commitProfileResult, runProfileTransition],
+    );
+
+    const selectOrCreateProfileForLanguage = useCallback(
+        async (language: YomitanLanguage): Promise<ProfileRecord> =>
+            runProfileTransition(async () => {
+                const result = await profileStore.selectOrCreateProfileForLanguage(
+                    profileRegistryRef.current,
+                    settingsRef.current,
+                    language,
+                );
+                commitProfileResult(result.registry, result.settings);
+                return result.profile;
+            }),
+        [commitProfileResult, runProfileTransition],
+    );
+
+    const applySetupWizardLanguage = useCallback(
+        async (input: SetupWizardLanguageInput): Promise<{ created: boolean; installedDictionary: boolean }> =>
+            runProfileTransition(async () => {
+                try {
+                    const result = await profileStore.applySetupWizardLanguage(
+                        profileRegistryRef.current,
+                        settingsRef.current,
+                        input,
+                    );
+                    commitProfileResult(result.registry, result.settings);
+                    return {
+                        created: result.created,
+                        installedDictionary: result.installedDictionary,
+                    };
+                } catch (error) {
+                    if (error instanceof SetupWizardError && error.needsRehydrate) {
+                        try {
+                            const rehydrated = await profileStore.hydrate(readLegacyManatanSettings());
+                            commitProfileResult(rehydrated.registry, rehydrated.settings);
+                        } catch {
+                            // Best-effort rehydration so UI stays aligned with server state.
+                        }
+                    }
+                    throw error;
+                }
+            }),
+        [commitProfileResult, runProfileTransition],
+    );
+
+    const syncActiveProfileDictionaries = useCallback(async (): Promise<void> => {
+        try {
+            await profileStore.snapshotActiveProfileDictionaries(profileRegistryRef.current);
+        } catch {
+            // Best-effort snapshot; dictionary state will also be captured on profile switch.
+        }
+    }, []);
+
     useEffect(() => {
         let cancelled = false;
 
         const loadSettingsFromServer = async () => {
             const legacySettings = readLegacyManatanSettings();
             try {
-                const serverSettings = await getServerMetaJson<Partial<Settings> | null>(MANATAN_SETTINGS_META_KEY, null);
+                const result = await profileStore.hydrate(legacySettings);
                 if (cancelled) {
                     return;
                 }
 
-                if (serverSettings && typeof serverSettings === 'object') {
-                    setSettings(getSettingsWithDefaults(serverSettings));
-                } else if (legacySettings) {
-                    const migratedSettings = getSettingsWithDefaults(legacySettings);
-                    setSettings(migratedSettings);
-                    await setServerMetaJson(MANATAN_SETTINGS_META_KEY, migratedSettings);
-                }
+                commitProfileResult(result.registry, result.settings);
             } catch (error) {
                 console.error('[Manatan Settings] Failed to load server settings metadata:', error);
             } finally {
@@ -412,28 +567,20 @@ export const OCRProvider = ({ children }: { children: ReactNode }) => {
         return () => {
             cancelled = true;
         };
-    }, []);
+    }, [commitProfileResult]);
 
     useEffect(() => {
-        if (!hasHydratedServerSettingsRef.current) {
+        settingsRef.current = settings;
+        if (!hasHydratedServerSettingsRef.current || isSwitchingProfileRef.current) {
             return;
         }
 
-        if (saveServerSettingsTimeoutRef.current !== undefined) {
-            window.clearTimeout(saveServerSettingsTimeoutRef.current);
+        if (lastCommittedSettingsRef.current === settings) {
+            lastCommittedSettingsRef.current = null;
+            return;
         }
 
-        saveServerSettingsTimeoutRef.current = window.setTimeout(() => {
-            void setServerMetaJson(MANATAN_SETTINGS_META_KEY, settings).catch((error) => {
-                console.error('[Manatan Settings] Failed to persist settings to server metadata:', error);
-            });
-        }, 300);
-
-        return () => {
-            if (saveServerSettingsTimeoutRef.current !== undefined) {
-                window.clearTimeout(saveServerSettingsTimeoutRef.current);
-            }
-        };
+        saveSchedulerRef.current?.schedule(profileRegistryRef.current.activeProfileId, settings);
     }, [settings]);
 
     useEffect(() => {
@@ -486,7 +633,21 @@ export const OCRProvider = ({ children }: { children: ReactNode }) => {
 
     const contextValue = useMemo(
         () => ({
-            settings, setSettings, serverSettings,
+            settings,
+            setSettings,
+            serverSettings,
+            profiles: profileRegistry.profiles,
+            activeProfileId: profileRegistry.activeProfileId,
+            isSwitchingProfile,
+            switchProfile,
+            createProfile,
+            duplicateProfile,
+            renameProfile,
+            deleteProfile,
+            selectOrCreateProfileForLanguage,
+            applySetupWizardLanguage,
+            registerBeforeProfileTransition,
+            syncActiveProfileDictionaries,
             isSettingsOpen, openSettings, closeSettings,
             isSetupOpen, openSetup, closeSetup,
             ocrCache, updateOcrData, ocrStatusMap, setOcrStatus,
@@ -497,10 +658,23 @@ export const OCRProvider = ({ children }: { children: ReactNode }) => {
             dialogState, showDialog, closeDialog, showConfirm, showAlert, showProgress
         }),
         [
-            settings, serverSettings, 
+            settings,
+            serverSettings,
+            profileRegistry.profiles,
+            profileRegistry.activeProfileId,
+            isSwitchingProfile,
+            switchProfile,
+            createProfile,
+            duplicateProfile,
+            renameProfile,
+            deleteProfile,
+            selectOrCreateProfileForLanguage,
+            applySetupWizardLanguage,
+            registerBeforeProfileTransition,
+            syncActiveProfileDictionaries,
             isSettingsOpen, openSettings, closeSettings,
             isSetupOpen, openSetup, closeSetup,
-            ocrCache, updateOcrData, ocrStatusMap, setOcrStatus, 
+            ocrCache, updateOcrData, ocrStatusMap, setOcrStatus,
             chapterOcrStatusMap, refreshChapterOcrStatus, startChapterOcr, deleteChapterOcr,
             mergeAnchor, activeImageSrc, dictPopup, notifyPopupClosed, wasPopupClosedRecently,
             debugLog, addLog,
