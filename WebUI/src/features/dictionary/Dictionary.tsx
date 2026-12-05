@@ -80,14 +80,11 @@ export const Dictionary = () => {
     const maxHistory = settings.yomitanLookupMaxHistory || 10;
     const navMode = settings.yomitanLookupNavigationMode || 'stacked'; // 'stacked' or 'tabs'
 
-    const customCss = useMemo(
-        () => settings.yomitanPopupCustomCss?.trim() || '',
-        [settings.yomitanPopupCustomCss],
-    );
+    const customCss = useMemo(() => settings.yomitanPopupCustomCss?.trim() || '', [settings.yomitanPopupCustomCss]);
 
     const currentEntry = historyIndex >= 0 && historyIndex < history.length ? history[historyIndex] : null;
     const displayResults = currentEntry ? (currentEntry.isKanjiOnly ? [] : currentEntry.results) : results;
-    const displayKanjiResults = currentEntry ? (currentEntry.kanjiResults || []) : kanjiResults;
+    const displayKanjiResults = currentEntry ? currentEntry.kanjiResults || [] : kanjiResults;
     const displayIsLoading = currentEntry ? currentEntry.isLoading : isLoading;
     const displaySystemLoading = currentEntry ? currentEntry.systemLoading : false;
 
