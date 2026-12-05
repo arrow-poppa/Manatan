@@ -247,7 +247,8 @@ const computeJoinEdges = (previous: string, next: string): JoinEdges | null => {
         return null;
     }
     const baseIdx = lastBaseIndex(previous);
-    const last = baseIdx >= 0 ? codePointAtSafe(previous, baseIdx) : codePointBefore(previous, previous.length).codePoint;
+    const last =
+        baseIdx >= 0 ? codePointAtSafe(previous, baseIdx) : codePointBefore(previous, previous.length).codePoint;
     const first = codePointAtSafe(next, 0);
     return {
         last,

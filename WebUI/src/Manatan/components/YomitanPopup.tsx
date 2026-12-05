@@ -14,7 +14,6 @@ const POPUP_MAX_WIDTH_PX = 1920;
 const POPUP_MIN_HEIGHT_PX = 200;
 const POPUP_MAX_HEIGHT_PX = 1080;
 
-
 interface LookupHistoryEntry {
     term: string;
     results: DictionaryResult[];
@@ -246,13 +245,7 @@ export const YomitanPopup = () => {
     }, [setDictPopup, navMode, historyIndex, maxHistory]);
 
     const handleWordClick = useCallback(async (text: string, position: number) => {
-        const rawText = cleanPunctuation(text, true, settings.yomitanLanguage);
-        const prepared = prepareLookupRequest({
-            text: rawText,
-            tapOffset: position,
-            language: settings.yomitanLanguage,
-            scanResolution: settings.scanResolution,
-        });
+        const prepared = prepareLookupRequest({ text: cleanPunctuation(text, true, settings.yomitanLanguage), tapOffset: position, language: settings.yomitanLanguage, scanResolution: settings.scanResolution });
         const cleanText = prepared.text.trim();
         if (!cleanText) return;
 
@@ -283,13 +276,7 @@ export const YomitanPopup = () => {
         }
 
         try {
-            const results = await lookupYomitan(
-                prepared.text,
-                prepared.byteIndex,
-                settings.resultGroupingMode || 'grouped',
-                settings.yomitanLanguage || 'japanese',
-                prepared.resolution,
-            );
+            const results = await lookupYomitan(prepared.text, prepared.byteIndex, settings.resultGroupingMode || 'grouped', settings.yomitanLanguage || 'japanese', prepared.resolution);
             const loadedResults = results === 'loading' ? [] : ((results as any).terms || results || []);
             const loadedKanji = results === 'loading' ? [] : ((results as any).kanji || []);
             const isSystemLoading = results === 'loading';

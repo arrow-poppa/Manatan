@@ -1,14 +1,5 @@
 import { useCallback, useEffect, useState, useMemo } from 'react';
-import {
-    Box,
-    TextField,
-    IconButton,
-    Typography,
-    Paper,
-    Fade,
-    CircularProgress,
-    Stack,
-} from '@mui/material';
+import { Box, TextField, IconButton, Typography, Paper, Fade, CircularProgress, Stack } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
 import SearchIcon from '@mui/icons-material/Search';
 import ClearIcon from '@mui/icons-material/Clear';
@@ -108,13 +99,8 @@ export const Dictionary = () => {
             setHasSearched(true);
         }
 
-        const res = await lookupYomitan(
-            cleanPunctuation(term, true, settings.yomitanLanguage),
-            0,
-            settings.resultGroupingMode || 'grouped',
-            settings.yomitanLanguage || 'japanese',
-            effectiveSearchResolution(settings.searchResolution, settings.yomitanLanguage),
-        );
+        const searchRes = effectiveSearchResolution(settings.searchResolution, settings.yomitanLanguage);
+        const res = await lookupYomitan(cleanPunctuation(term, true, settings.yomitanLanguage), 0, settings.resultGroupingMode || 'grouped', settings.yomitanLanguage || 'japanese', searchRes);
         
         console.log('[Dictionary] Raw lookup result:', JSON.stringify(res, null, 2));
         

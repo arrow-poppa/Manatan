@@ -7,7 +7,22 @@ import { useOCR } from '@/Manatan/context/OCRContext';
 import { lookupYomitan } from '@/Manatan/utils/api';
 import { prepareLookupRequest } from '@/Manatan/utils/wordBoundary';
 
-const BLOCK_TAGS = new Set(['P', 'DIV', 'SECTION', 'ARTICLE', 'LI', 'TD', 'TH', 'BLOCKQUOTE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6']);
+const BLOCK_TAGS = new Set([
+    'P',
+    'DIV',
+    'SECTION',
+    'ARTICLE',
+    'LI',
+    'TD',
+    'TH',
+    'BLOCKQUOTE',
+    'H1',
+    'H2',
+    'H3',
+    'H4',
+    'H5',
+    'H6',
+]);
 const SENTENCE_END_SET = new Set(['。', '！', '？', '；', '.', '!', '?', ';']);
 const MAX_SENTENCE_LENGTH = 50;
 const INTERACTIVE_SELECTORS = 'a, button, input, ruby rt, img, .nav-btn, .reader-progress, .reader-slider-wrap';
@@ -272,12 +287,7 @@ export function useTextLookup() {
             return false;
         }
 
-        const preparedNodeLookup = prepareLookupRequest({
-            text: charInfo.node.textContent || '',
-            tapOffset: charInfo.offset,
-            language: settings.yomitanLanguage,
-            scanResolution: settings.scanResolution,
-        });
+        const preparedNodeLookup = prepareLookupRequest({ text: charInfo.node.textContent || '', tapOffset: charInfo.offset, language: settings.yomitanLanguage, scanResolution: settings.scanResolution });
         const lookupOffset = preparedNodeLookup.startChar;
         const initialLookupRoot = getLookupRootNode(charInfo.node);
         const initialRootCharIndex = getRootCharIndex(initialLookupRoot, charInfo.node, lookupOffset);
@@ -370,12 +380,7 @@ export function useTextLookup() {
                         const startCharInfo = getCharacterAtPoint(e.clientX, e.clientY);
                         if (startCharInfo && isNodeInDocument(startCharInfo.node)) {
                             startNode = startCharInfo.node;
-                            highlightStartOffset = prepareLookupRequest({
-                                text: startCharInfo.node.textContent || '',
-                                tapOffset: startCharInfo.offset,
-                                language: settings.yomitanLanguage,
-                                scanResolution: settings.scanResolution,
-                            }).startChar;
+                            highlightStartOffset = prepareLookupRequest({ text: startCharInfo.node.textContent || '', tapOffset: startCharInfo.offset, language: settings.yomitanLanguage, scanResolution: settings.scanResolution }).startChar;
                             traversalRoot = getLookupRootNode(startNode);
                         }
                     }

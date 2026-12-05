@@ -65,7 +65,7 @@ import { HOTKEY_SCOPES } from '@/features/hotkeys/Hotkeys.constants.ts';
 import { HotkeyScope } from '@/features/hotkeys/Hotkeys.types.ts';
 import { useOCR } from '@/Manatan/context/OCRContext.tsx';
 import ManatanLogo from '@/Manatan/assets/manatan_logo.png';
-import { cleanPunctuation, lookupYomitan } from '@/Manatan/utils/api.ts';
+import { lookupYomitan } from '@/Manatan/utils/api.ts';
 import { isNoSpaceLanguage } from '@/Manatan/utils/language';
 import { prepareLookupRequest } from '@/Manatan/utils/wordBoundary';
 import { buildSentenceFuriganaFromLookup } from '@/Manatan/utils/japaneseFurigana';
@@ -401,8 +401,7 @@ const splitTagString = (tag: string): string[] =>
         .map((part) => part.trim())
         .filter(Boolean);
 
-const normalizeTagList = (tags: string[]): string[] =>
-    tags.flatMap((tag) => splitTagString(tag));
+const normalizeTagList = (tags: string[]): string[] => tags.flatMap((tag) => splitTagString(tag));
 
 const generateAnkiFurigana = (entry: DictionaryResult): string => {
     if (!entry.furigana || entry.furigana.length === 0) {
@@ -423,14 +422,11 @@ const generateAnkiFurigana = (entry: DictionaryResult): string => {
         .join('');
 };
 
+const getLowestFrequency = (entry: DictionaryResult): string =>
+    getLowestFrequencyFromFrequencies(entry.frequencies);
 
-const getLowestFrequency = (entry: DictionaryResult): string => {
-    return getLowestFrequencyFromFrequencies(entry.frequencies);
-};
-
-const getHarmonicMeanFrequency = (entry: DictionaryResult): string => {
-    return getHarmonicMeanFrequencyFromFrequencies(entry.frequencies);
-};
+const getHarmonicMeanFrequency = (entry: DictionaryResult): string =>
+    getHarmonicMeanFrequencyFromFrequencies(entry.frequencies);
 
 const generateAnkiPitchAccent = (entry: DictionaryResult): string => {
     const { pitchAccents } = extractPronunciationData(entry);
@@ -2991,12 +2987,7 @@ export const AnimeVideoPlayer = ({
             }
 
             const safeCharOffset = Math.min(Math.max(charOffset, 0), text.length);
-            const prepared = prepareLookupRequest({
-                text,
-                tapOffset: safeCharOffset,
-                language: settings.yomitanLanguage,
-                scanResolution: settings.scanResolution,
-            });
+            const prepared = prepareLookupRequest({ text, tapOffset: safeCharOffset, language: settings.yomitanLanguage, scanResolution: settings.scanResolution });
             const fallbackHighlightRange = getSubtitleHighlightRange(text, prepared.startChar);
             setHighlightedSubtitle(null);
 
@@ -3124,12 +3115,7 @@ export const AnimeVideoPlayer = ({
 
     const handleDictionaryWordClick = useCallback(async (text: string, position: number) => {
         const rawText = isNoSpaceLanguage(settings.yomitanLanguage) ? cleanPunctuation(text, true) : text;
-        const prepared = prepareLookupRequest({
-            text: rawText,
-            tapOffset: position,
-            language: settings.yomitanLanguage,
-            scanResolution: settings.scanResolution,
-        });
+        const prepared = prepareLookupRequest({ text: rawText, tapOffset: position, language: settings.yomitanLanguage, scanResolution: settings.scanResolution });
         const cleanText = prepared.text.trim();
         if (!cleanText) return;
 
@@ -3160,13 +3146,7 @@ export const AnimeVideoPlayer = ({
         setDictionaryHistoryIndex(prev => Math.min(prev + 1, maxHistory - 1));
 
         try {
-            const results = await lookupYomitan(
-                prepared.text,
-                prepared.byteIndex,
-                settings.resultGroupingMode || 'grouped',
-                settings.yomitanLanguage || 'japanese',
-                prepared.resolution,
-            );
+            const results = await lookupYomitan(prepared.text, prepared.byteIndex, settings.resultGroupingMode || 'grouped', settings.yomitanLanguage || 'japanese', prepared.resolution);
             const loadedResults = results === 'loading' ? [] : ((results as any).terms || results || []);
             const loadedKanji = results === 'loading' ? [] : ((results as any).kanji || []);
             const isSystemLoading = results === 'loading';
