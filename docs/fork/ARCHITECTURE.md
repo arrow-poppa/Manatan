@@ -1,6 +1,6 @@
 # Manatan Fork Architecture
 
-This document describes the **currently implemented** architecture on `master` (grounded in repo-relative paths and line numbers) and clearly separates **planned** extension points from future roadmap stages. Nothing listed under **Planned Extension Points** exists in the codebase yet.
+This document describes the **currently implemented** architecture on this branch (grounded in repo-relative paths and line numbers) and clearly separates **planned** extension points from future roadmap stages. Nothing listed under **Planned Extension Points** exists in the codebase yet.
 
 ## Repository Map (Implemented)
 
@@ -17,7 +17,7 @@ This document describes the **currently implemented** architecture on `master` (
   - `crates/sync-server/` — Google Drive OAuth sync backend and sled state store.
 - **Closed static library (`manatan-server-public`)** — Referenced in [Cargo.toml](../../Cargo.toml) (`L80`, git rev `c0f1c9696bf8bdacfa3663a5b1d863d0a77fc428`). Downloads prebuilt `libmanatan_server.a` / `manatan_server.lib` at build time from KolbyML's unpinned `stable` release tag and provides the core Suwayomi/anime/manga API router (`build_router_without_cors`).
 - **Suwayomi JAR and embedded JRE** — [Makefile](../../Makefile) downloads `Suwayomi-Server-v2.1.2071.jar` (`L387-393`) and builds a stripped Java 21 runtime via `jlink` (`L368-385`, reused in `.github/workflows/jre.yml` and `.github/workflows/fork-artifacts.yml`).
-- **Android packaging status** — `bin/manatan_android/Cargo.toml` currently targets `kolbyml/cargo-apk2`, whose GitHub repository returns 404 (and upstream `mzdk100/cargo-apk2` does not support `Arm64V8a` or `extra_manifest_elements`). Android builds are currently broken and will be replaced by Gradle + `cargo-ndk` in **Stage 5C (Planned)**.
+- **Android packaging** — The Gradle app under `android/` compiles the original Java sources into DEX, uses the original launcher resources and packages `assets/webui.tar`, `assets/Suwayomi-Server.jar` and `assets/jre.tar.gz`. Each flavor builds its own `lib/arm64-v8a/libmanatan_android.so` with cargo-ndk. NativeWebview enables `native_webview`; Browser uses the default features. Java and the NativeActivity glue retain namespace `com.mangatan.app`. Intents target the runtime application ID `com.mangatan.app.fork`, including browser handoffs through the shim. Android update checks read only fork release metadata, and the native downloader accepts only this flavor's APK from a fork release URL. CI artifacts are installed manually.
 
 ## Runtime Topology (Implemented)
 

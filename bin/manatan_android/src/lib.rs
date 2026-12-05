@@ -49,6 +49,7 @@ lazy_static! {
 
 static WEBUI_DIR: OnceLock<PathBuf> = OnceLock::new();
 
+const FORK_PACKAGE_NAME: &str = "com.mangatan.app.fork";
 const TACHI_DATA_DIR_NAME: &str = "tachidesk_data";
 const DEFAULT_GOOGLE_OAUTH_BROKER_ENDPOINT: &str = "https://manatan.com/auth/google";
 
@@ -721,7 +722,8 @@ fn start_foreground_service(app: &AndroidApp) {
         .new_string("com.mangatan.app.MangatanService")
         .expect("Failed to create string");
 
-    let pkg_name = get_package_name(&mut env, &context).unwrap_or("com.mangatan.app".to_string());
+    let pkg_name =
+        get_package_name(&mut env, &context).unwrap_or_else(|_| FORK_PACKAGE_NAME.to_owned());
     let pkg_name_jstr = env.new_string(&pkg_name).unwrap();
 
     let _ = env
@@ -1126,7 +1128,8 @@ fn launch_webview_activity(app: &AndroidApp) {
         .expect("Failed to create Intent");
 
     // Helper to get package name
-    let pkg_name = get_package_name(&mut env, &context).unwrap_or("com.mangatan.app".to_string());
+    let pkg_name =
+        get_package_name(&mut env, &context).unwrap_or_else(|_| FORK_PACKAGE_NAME.to_owned());
     let pkg_name_jstr = env.new_string(&pkg_name).unwrap();
 
     // Target the new Activity
@@ -2038,7 +2041,7 @@ fn check_and_request_permissions(app: &AndroidApp) {
         Ok(name) => name,
         Err(e) => {
             info!("Failed to get package name via JNI: {:?}", e);
-            "com.mangatan.app".to_string()
+            FORK_PACKAGE_NAME.to_owned()
         }
     };
     info!("Using Package Name: {}", pkg_name);
@@ -2355,7 +2358,26 @@ async fn current_version_handler() -> impl IntoResponse {
 }
 
 async fn download_update_handler(Json(payload): Json<UpdateRequest>) -> impl IntoResponse {
-    match native_download_manager(&payload.url, &payload.filename) {
+    let expected_name = if cfg!(feature = "native_webview") {
+        "Manatan-Fork-NativeWebview-arm64.apk"
+    } else {
+        "Manatan-Fork-Browser-arm64.apk"
+    };
+    let valid_release = payload
+        .url
+        .strip_prefix("https://github.com/arrow-poppa/Manatan/releases/download/")
+        .and_then(|path| path.split_once('/'))
+        .is_some_and(|(tag, name)| {
+            !tag.is_empty()
+                && tag != "."
+                && tag != ".."
+                && tag.bytes().all(|c| c.is_ascii_alphanumeric() || b"-._".contains(&c))
+                && name == expected_name
+        });
+    if !valid_release || payload.filename != expected_name {
+        return (StatusCode::BAD_REQUEST, "Expected a fork release APK".to_owned());
+    }
+    match native_download_manager(&payload.url, expected_name) {
         Ok(_) => (StatusCode::OK, "Download started".to_string()),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed: {}", e)),
     }
@@ -2736,7 +2758,7 @@ fn launch_native_webview_with_cookies(target_url: &str) -> Result<(), Box<dyn st
     let cookies_json = read_suwayomi_cookies(&tachidesk_data_dir);
 
     // 3. Launch Activity
-    let pkg_name = "com.mangatan.app";
+    let pkg_name = get_package_name(&mut env, &context_obj)?;
     let cls_name = "com.mangatan.app.WebviewActivity";
 
     let intent_cls = env.find_class("android/content/Intent")?;
@@ -2793,6 +2815,14 @@ struct WebviewLaunchRequest {
     url: String,
 }
 
+fn runtime_package_name() -> jni::errors::Result<String> {
+    let ctx = ndk_context::android_context();
+    let vm = unsafe { JavaVM::from_raw(ctx.vm().cast()) }?;
+    let mut env = vm.attach_current_thread()?;
+    let context = unsafe { JObject::from_raw(ctx.context().cast()) };
+    get_package_name(&mut env, &context)
+}
+
 async fn webview_shim_handler() -> impl IntoResponse {
     info!("⚡ Shim Handler Hit");
 
@@ -2822,7 +2852,7 @@ async fn webview_shim_handler() -> impl IntoResponse {
                 if (target) {
                     // Split the long string to prevent 'Unexpected End of Input' if lines wrap
                     var part1 = \"intent://launch?url=\" + encodeURIComponent(target);
-                    var part2 = \"#Intent;scheme=manatan;package=com.mangatan.app;\";
+                    var part2 = \"#Intent;scheme=manatan;package=__PACKAGE_NAME__;\";
                     var part3 = \"category=android.intent.category.BROWSABLE;end\";
                     
                     var intentUrl = part1 + part2 + part3;
@@ -2849,7 +2879,11 @@ async fn webview_shim_handler() -> impl IntoResponse {
         </script>
     </body>
     </html>
-    ";
+    "
+    .replace(
+        "__PACKAGE_NAME__",
+        &runtime_package_name().unwrap_or_else(|_| FORK_PACKAGE_NAME.to_owned()),
+    );
 
     ([(axum::http::header::CONTENT_TYPE, "text/html")], html)
 }

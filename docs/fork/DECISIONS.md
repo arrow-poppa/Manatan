@@ -74,6 +74,7 @@ Short record of fork-level product, architecture, and workflow decisions.
 - **Rejected alternatives:** Extracting or re-hosting LODE binaries from v6 APKs or third-party mirrors.
 
 ### ADR-11: Migrate Android Packaging to Gradle + `cargo-ndk`
+- **Implemented in Stage 5C** on `feat/android-gradle-glm`. See [Android phone builds](CI.md#android-phone-builds) for signing, upstream asset availability and installation.
 - **Date:** 2026-12-02
 - **Decision:** Replace `kolbyml/cargo-apk2` with a standard Android Gradle app module plus `cargo-ndk` compiling `libmanatan_android.so` (Stage 5C), using side-by-side `applicationId` `com.mangatan.app.fork` ("Manatan Fork") and CI signing (fork keystore secrets with debug-key fallback).
 - **Rationale:** `kolbyml/cargo-apk2` returns 404, upstream `mzdk100/cargo-apk2` is incompatible with `bin/manatan_android/Cargo.toml`, and Gradle is required to cleanly package Android `jniLibs` (`libonnxruntime.so`) and official ML Kit dependencies while preserving `NativeActivity`, `WebviewActivity`, `MangatanService`, `AnkiBridge`, and both product flavors.

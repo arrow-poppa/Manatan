@@ -1,4 +1,4 @@
-name: Fork Artifacts (Linux x64)
+name: Fork Artifacts (Linux x64 and Android arm64)
 
 on:
   push:
@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   build_webui:
-    name: Build WebUI (Desktop)
+    name: Build shared WebUI
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -106,4 +106,71 @@ jobs:
         with:
           name: manatan-linux-amd64
           path: output/manatan-linux-amd64.tar.gz
+          retention-days: 14
+
+  android:
+    name: Build Manatan Fork APKs (arm64-v8a)
+    needs: build_webui
+    runs-on: ubuntu-latest
+    env:
+      MISSING_RUNTIME_ASSETS_OK: 'true'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android toolchain
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;26.1.10909125'
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.1.10909125" >> "$GITHUB_ENV"
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk --version 4.1.2 --locked
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: fork-webui-assets
+          path: WebUI/build
+
+      - name: Prepare Android resources
+        run: |
+          test -s WebUI/build/index.html
+          make -o WebUI/build/index.html android_webui android_icon
+          echo 'ad16bca46cb71bb5887c546860d93992aeee35c1fdaf4a242b0a612375d937e0  android/gradle/wrapper/gradle-wrapper.jar' | sha256sum --check --strict
+
+      - name: Fetch and verify Android runtime assets
+        run: |
+          if [[ "${MISSING_RUNTIME_ASSETS_OK:-}" == true ]]; then
+            echo "::warning::Skipping the unavailable Suwayomi JAR and Android JRE. These APKs cannot run the server."
+          else
+            make download_android_jar download_android_jre
+            cd bin/manatan_android/assets
+            sha256sum --check --strict "$GITHUB_WORKSPACE/android/runtime-assets.sha256"
+          fi
+
+      - name: Assemble both release flavors
+        working-directory: android
+        run: ./gradlew --no-daemon :app:assembleNativeWebviewRelease :app:assembleBrowserRelease
+
+      - name: Sign and audit APKs
+        env:
+          ANDROID_SIGNING_KEY: ${{ secrets.ANDROID_SIGNING_KEY }}
+          ANDROID_KEY_STORE_PASSWORD: ${{ secrets.ANDROID_KEY_STORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: bash .github/scripts/sign-verify-android.sh
+
+      - name: Upload signed APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.MISSING_RUNTIME_ASSETS_OK == 'true' && 'manatan-fork-android-UNUSABLE-no-runtime' || 'manatan-fork-android' }}
+          path: |
+            output/Manatan-Fork-NativeWebview-arm64.apk
+            output/Manatan-Fork-Browser-arm64.apk
+            output/SHA256SUMS
+          if-no-files-found: error
           retention-days: 14

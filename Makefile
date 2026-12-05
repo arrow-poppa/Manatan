@@ -256,17 +256,16 @@ download_android_natives: bin/manatan_android/assets/natives.tar
 bin/manatan_android/assets/Suwayomi-Server.jar:
 	@echo "Downloading Android Suwayomi Server JAR..."
 	mkdir -p bin/manatan_android/assets
-	curl -L "https://github.com/KolbyML/Suwayomi-Server/releases/download/v1.0.23/Suwayomi-Server-v2.1.2071.jar" -o bin/manatan_android/assets/Suwayomi-Server.jar
+	curl --fail --location --retry 3 "https://github.com/KolbyML/Suwayomi-Server/releases/download/v1.0.23/Suwayomi-Server-v2.1.2071.jar" -o bin/manatan_android/assets/Suwayomi-Server.jar
 
 .PHONY: download_android_jar
 download_android_jar: bin/manatan_android/assets/Suwayomi-Server.jar
 
 # 3. Android JRE
 bin/manatan_android/assets/jre.tar.gz:
-	@echo "Downloading and Compressing Android JRE..."
+	@echo "Downloading Android JRE..."
 	mkdir -p bin/manatan_android/assets
-	# Curl downloads to stdout (-), pipes to gzip, which writes to the file
-	curl -L "https://github.com/KolbyML/java_assets/releases/download/1/android_jre_21.tar.gz" -o bin/manatan_android/assets/jre.tar.gz
+	curl --fail --location --retry 3 "https://github.com/KolbyML/java_assets/releases/download/1/android_jre_21.tar.gz" -o bin/manatan_android/assets/jre.tar.gz
 
 .PHONY: download_android_jre
 download_android_jre: bin/manatan_android/assets/jre.tar.gz

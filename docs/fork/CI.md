@@ -8,14 +8,31 @@ All builds, type-checks, lints, tests, and desktop/Android artifacts run in GitH
 |---|---|---|---|
 | [core-rust.yml](../../.github/workflows/core-rust.yml) | `push` (`master`, `feat/**`), `pull_request` (`master`), `workflow_dispatch`, `merge_group` | Paths: `crates/**`, `bin/**`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `Makefile`, `.github/workflows/**`. Concurrency: `cancel-in-progress: true`. | **Required Rust gate:** `format` (nightly rustfmt), `cargo-clippy` (`--deny warnings`), `cargo-sort` (`--grouped --check --workspace`), and `test` (`cargo test --release --workspace`). |
 | [webui.yml](../../.github/workflows/webui.yml) | `push` (`master`, `feat/**`), `pull_request` (`master`), `workflow_dispatch` | Paths: `WebUI/**`, `.github/workflows/webui.yml`. Concurrency: `cancel-in-progress: true`. | **Required WebUI gate** (Node `22.12.0` from `WebUI/package.json`): `yarn ci`, `tsc` baseline gate, ESLint baseline gate, Vitest, legacy `node:test` via `tsx`, and `yarn build`. |
-| [fork-artifacts.yml](../../.github/workflows/fork-artifacts.yml) | `push` (`feat/**`), `workflow_dispatch` | Concurrency: `cancel-in-progress: true`. | Builds WebUI + Linux x64 desktop binary (`--features embed-jre`, no OAuth broker secret required) and uploads `manatan-linux-amd64.tar.gz`. |
+| [fork-artifacts.yml](../../.github/workflows/fork-artifacts.yml) | `push` (`feat/**`), `workflow_dispatch` | Concurrency: `cancel-in-progress: true`. | Builds a shared WebUI, the Linux x64 desktop artifact, and two signed arm64 Android flavors. |
 | [optional-rust.yml](../../.github/workflows/optional-rust.yml) | `workflow_dispatch` only | — | Non-blocking upstream `cargo-udeps` / `cargo-workspace-lints` checks; manual-only so they never block CI. |
 | [cleanup-artifacts.yml](../../.github/workflows/cleanup-artifacts.yml) | `workflow_dispatch` only | — | Manual-only in the fork (see below). |
-| [publish.yml](../../.github/workflows/publish.yml) | `workflow_dispatch` only | Concurrency: `cancel-in-progress: true`. | Upstream multi-OS release pipeline (requires upstream secrets; Android job blocked until Stage 5C). Toolchain pinned to `1.100.0`. |
+| [publish.yml](../../.github/workflows/publish.yml) | `workflow_dispatch` only | Concurrency: `cancel-in-progress: true`. | Upstream multi-OS release pipeline (requires upstream secrets; historical Android job still depends on the dead `cargo-apk2` step). Toolchain pinned to `1.100.0`. |
 | [jre.yml](../../.github/workflows/jre.yml) | `workflow_call`, `workflow_dispatch` | — | Reusable multi-OS `jlink` JRE builder (called by `publish.yml`). |
 | [docker.yml](../../.github/workflows/docker.yml) | `release` (`published`), `workflow_dispatch` | — | Upstream multi-arch Docker image publisher (packs prebuilt release tarballs; does not invoke Cargo). |
 | [flatpak-repository.yml](../../.github/workflows/flatpak-repository.yml) | `release` (`published`), `workflow_dispatch` | Concurrency: `cancel-in-progress: false`. | Upstream Flatpak repo builder (packs prebuilt release tarballs; does not invoke rustup/Cargo). |
 | [discord-release-announce.yml](../../.github/workflows/discord-release-announce.yml) | `workflow_dispatch` only | — | Upstream Discord release notifier (unused in fork). |
+
+## Android phone builds
+
+The `android` job uses JDK 17, Gradle 8.14.8, AGP 8.13.2, SDK 35, build-tools 35.0.0, NDK 26.1.10909125 and cargo-ndk 4.1.2. Gradle invokes Cargo at NDK API 30 for each release flavor. Both use the shared WebUI artifact. The Android Makefile targets prepare the icon, Suwayomi JAR, Android JRE and WebUI tar. The original JAR and JRE URLs returned HTTP 404 on 2026-12-05.
+
+The job temporarily sets `MISSING_RUNTIME_ASSETS_OK: 'true'`. CI skips both runtime downloads, emits warnings and uploads **manatan-fork-android-UNUSABLE-no-runtime**. These signed APKs support installation and packaging checks. The missing runtime prevents starting the embedded server and testing Stage 3 lookup. When replacement sources are available, update the Android Makefile URLs, replace both TODOs in [runtime-assets.sha256](../../android/runtime-assets.sha256) with verified digests and remove the flag or set it to `'false'`. CI then requires both downloads, matching hashes and both APK entries before uploading **manatan-fork-android**.
+
+Both APKs use `com.mangatan.app.fork` and the workflow run number as the version code. Each new run increments it, so a later CI build signed with the same key installs in place with `adb install -r`. CI signs using v1 and v2 or higher, verifies the signature, package, labels, ABI and launcher, and audits the DEX, library and assets. The default signing identity is the committed **public, test-only** `android/fork-debug.keystore` (alias `androiddebugkey`, passwords `android`). Anyone can sign with it. CI uses a private key when all four secrets are configured: `ANDROID_SIGNING_KEY` (base64 keystore), `ANDROID_KEY_STORE_PASSWORD`, `ANDROID_KEY_PASSWORD` and `ANDROID_KEY_ALIAS`. Switching keys requires uninstalling the existing fork, which can remove app data.
+
+Download and extract the Android artifact from a successful Fork Artifacts run within 14 days. In the extracted directory run:
+
+```sh
+sha256sum -c SHA256SUMS
+adb install -r Manatan-Fork-NativeWebview-arm64.apk
+```
+
+With a full runtime, launch **Manatan Fork**. NativeWebview opens the embedded reader. To try the external browser flavor, install `Manatan-Fork-Browser-arm64.apk` the same way. The flavors replace each other and can be installed alongside the official app. Stop the official app before testing because both use the same loopback ports and legacy shared storage locations. For a Stage 3 smoke check, import a spaced-language dictionary, select that language and tap the middle of a known word in the reader with scan resolution set to Auto. Check that the lookup starts at the beginning of the word.
 
 ## WebUI TypeScript & ESLint Baseline Gates
 
@@ -50,7 +67,7 @@ They are explicitly excluded in [WebUI/vitest.config.ts](../../WebUI/vitest.conf
   - `manatan-linux-amd64` — `manatan-linux-amd64.tar.gz` desktop test binary (`retention-days: 14`).
 - [cleanup-artifacts.yml](../../.github/workflows/cleanup-artifacts.yml) is **manual-only** (`workflow_dispatch:`) in the fork for two reasons:
   1. Upstream's file had an empty `schedule:` key, which caused GitHub Actions to emit a 0-second failed workflow-parse run on every push.
-  2. Its job deletes artifacts older than 4 hours, which would wipe our 14-day `manatan-linux-amd64` (and future Android APK) test artifacts.
+  2. Its job deletes artifacts older than 4 hours, which would wipe our 14-day `manatan-linux-amd64` and Android APK test artifacts.
 
 ## Rust Toolchain Pin and How to Bump It
 

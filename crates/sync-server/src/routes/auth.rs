@@ -149,36 +149,26 @@ async fn google_callback(
         .unwrap_or_default();
     let is_android = ua.contains("Android");
 
-    let success_target = if is_android {
-        format!(
-            "manatan://launch?url={}",
-            urlencoding::encode("http://127.0.0.1:4568/settings/sync")
-        )
-    } else {
-        "/settings/sync".to_string()
-    };
-
-    match handle_callback(state, query.code, query.state).await {
-        Ok(_) => Ok(Redirect::to(&success_target)),
+    let path = match handle_callback(state, query.code, query.state).await {
+        Ok(_) => "/settings/sync".to_string(),
         Err(e) => {
             tracing::warn!("[AUTH] Google callback failed: {e}");
             let user_message = e.user_message();
-            let error_message = urlencoding::encode(&user_message);
-            if is_android {
-                let target = format!(
-                    "manatan://launch?url={}",
-                    urlencoding::encode(&format!(
-                        "http://127.0.0.1:4568/settings/sync?error={error_message}"
-                    ))
-                );
-                Ok(Redirect::to(&target))
-            } else {
-                Ok(Redirect::to(&format!(
-                    "/settings/sync?error={error_message}"
-                )))
-            }
+            format!("/settings/sync?error={}", urlencoding::encode(&user_message))
         }
+    };
+    if is_android {
+        let url = format!("http://127.0.0.1:4568{path}");
+        if cfg!(target_os = "android") {
+            // The local shim resolves the installed package for its explicit intent.
+            return Ok(Redirect::to(&format!("/api/v1/webview#{url}")));
+        }
+        return Ok(Redirect::to(&format!(
+            "manatan://launch?url={}",
+            urlencoding::encode(&url)
+        )));
     }
+    Ok(Redirect::to(&path))
 }
 
 #[derive(Deserialize)]

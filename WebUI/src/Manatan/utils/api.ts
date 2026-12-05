@@ -393,20 +393,9 @@ export const installAppUpdate = async () => {
     return apiRequest('/api/system/install-update', { method: 'POST' });
 };
 
-const UPDATE_RELEASE_URLS = [
-    'https://api.github.com/repos/KolbyML/Manatan/releases/latest',
-    'https://api.github.com/repos/KolbyML/Mangatan/releases/latest',
-];
-
 const fetchLatestRelease = async () => {
-    for (const url of UPDATE_RELEASE_URLS) {
-        const res = await fetch(url);
-        if (!res.ok) continue;
-        const json = await res.json();
-        if (json?.tag_name) return json;
-    }
-
-    return null;
+    const res = await fetch('https://api.github.com/repos/arrow-poppa/Manatan/releases/latest');
+    return res.ok ? res.json() : null;
 };
 
 export const checkForUpdates = async (currentVersion: string, variant: string) => {
@@ -418,12 +407,12 @@ export const checkForUpdates = async (currentVersion: string, variant: string) =
         
         if (latestTag && latestTag !== current) {
             let targetString = '';
-            if (variant === 'native-webview') targetString = 'Android-NativeWebview';
-            else if (variant === 'browser') targetString = 'Android-Browser';
+            if (variant === 'native-webview') targetString = 'Manatan-Fork-NativeWebview-arm64.apk';
+            else if (variant === 'browser') targetString = 'Manatan-Fork-Browser-arm64.apk';
             
             if (!targetString) return { hasUpdate: false };
 
-            const asset = json.assets.find((a: any) => a.name.includes(targetString) && a.name.endsWith('.apk'));
+            const asset = json.assets.find((a: any) => a.name === targetString);
             
             if (asset) {
                 return { hasUpdate: true, version: latestTag, url: asset.browser_download_url, name: asset.name, releaseUrl: json.html_url };

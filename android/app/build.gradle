@@ -1,0 +1,54 @@
+plugins {
+    id 'com.android.application' version '8.13.2'
+}
+
+android {
+    namespace 'com.mangatan.app'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+    ndkVersion '26.1.10909125'
+
+    defaultConfig {
+        applicationId 'com.mangatan.app.fork'
+        minSdk 23
+        targetSdk 29
+        versionCode = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+        versionName '0.1.0'
+        ndk { abiFilters 'arm64-v8a' }
+    }
+
+    flavorDimensions += 'frontend'
+    productFlavors {
+        nativeWebview { dimension 'frontend' }
+        browser { dimension 'frontend' }
+    }
+
+    sourceSets {
+        main {
+            java.srcDirs = ['../../bin/manatan_android/java']
+            res.srcDirs = ['../../bin/manatan_android/res']
+            assets.srcDirs = ['../../bin/manatan_android/assets']
+        }
+    }
+}
+
+android.productFlavors.each { flavor ->
+    def flavorName = flavor.name
+    def jniDir = layout.buildDirectory.dir("generated/${flavorName}/jniLibs").get().asFile
+    android.sourceSets[flavorName].jniLibs.srcDir(jniDir)
+    def buildRust = tasks.register("build${flavorName.capitalize()}Rust", Exec) {
+        workingDir rootProject.projectDir.parentFile
+        environment 'CARGO_PROFILE_RELEASE_STRIP', 'symbols'
+        commandLine 'cargo', 'ndk', '-t', 'arm64-v8a', '-P', '30', '-o', jniDir,
+                'build', '--release', '--locked', '-p', 'manatan_android'
+        if (flavorName == 'nativeWebview') {
+            args '--features', 'native_webview'
+        }
+    }
+    tasks.configureEach {
+        if (it.name == "merge${flavorName.capitalize()}ReleaseJniLibFolders" ||
+                it.name == "merge${flavorName.capitalize()}DebugJniLibFolders") {
+            dependsOn buildRust
+        }
+    }
+}
