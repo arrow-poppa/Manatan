@@ -6,6 +6,9 @@ use regex::Regex;
 use crate::{
     language::OcrLanguage,
     logic::{BoundingBox, OcrResult},
+    word_boundary::{
+        dominant_spacing, fragment_separator, gap_ratio, is_hyphen_or_elision_join, line_separator,
+    },
 };
 
 lazy_static! {
@@ -481,11 +484,8 @@ pub fn auto_merge(lines: Vec<OcrResult>, w: u32, h: u32, config: &MergeConfig) -
             }
         });
 
-        let use_space_separator = if let Some(forced) = config.add_space_on_merge {
-            forced
-        } else {
-            !config.language.prefers_no_space()
-        };
+        let group_raw_text: String = group_lines.iter().map(|l| l.text.as_str()).collect();
+        let context = dominant_spacing(&group_raw_text);
 
         let mut text_content = String::new();
         for (i, line) in group_lines.iter().enumerate() {
@@ -506,12 +506,22 @@ pub fn auto_merge(lines: Vec<OcrResult>, w: u32, h: u32, config: &MergeConfig) -
             };
 
             if is_new_line {
-                text_content.push('\n');
+                if !is_hyphen_or_elision_join(&text_content, &curr.text, context) {
+                    text_content.push('\n');
+                }
                 text_content.push_str(&curr.text);
             } else {
-                if use_space_separator {
-                    text_content.push(' ');
-                }
+                let sep = match config.add_space_on_merge {
+                    Some(false) => "",
+                    Some(true) => line_separator(&text_content, &curr.text, context),
+                    None => fragment_separator(
+                        &text_content,
+                        &curr.text,
+                        gap_ratio(&prev.tight_bounding_box, &curr.tight_bounding_box, is_vertical),
+                        context,
+                    ),
+                };
+                text_content.push_str(sep);
                 text_content.push_str(&curr.text);
             }
         }
@@ -540,4 +550,97 @@ pub fn auto_merge(lines: Vec<OcrResult>, w: u32, h: u32, config: &MergeConfig) -
         });
     }
     results
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::word_boundary::ScriptSpacing;
+
+    fn make_line(text: &str, x: f64, y: f64, width: f64, height: f64) -> OcrResult {
+        OcrResult {
+            text: text.to_string(),
+            tight_bounding_box: BoundingBox {
+                x,
+                y,
+                width,
+                height,
+                rotation: None,
+            },
+            is_merged: None,
+            forced_orientation: Some("horizontal".to_string()),
+        }
+    }
+
+    #[test]
+    fn merges_same_row_spaced_words_and_tight_word_fragments() {
+        let cfg = MergeConfig {
+            language: OcrLanguage::Spanish,
+            ..MergeConfig::default()
+        };
+
+        // Gap = 12px, height = 30px -> ratio 0.4 > 0.18 => insert space.
+        let words = vec![
+            make_line("el", 100.0, 100.0, 40.0, 30.0),
+            make_line("saxofon", 152.0, 100.0, 120.0, 30.0),
+        ];
+        let merged = auto_merge(words, 1000, 1000, &cfg);
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].text, "el saxofon");
+
+        // Gap = 2px, height = 30px -> ratio 0.067 <= 0.18 => keep joined.
+        let fragments = vec![
+            make_line("pal", 100.0, 100.0, 50.0, 30.0),
+            make_line("avra", 152.0, 100.0, 60.0, 30.0),
+        ];
+        let merged_word = auto_merge(fragments, 1000, 1000, &cfg);
+        assert_eq!(merged_word.len(), 1);
+        assert_eq!(merged_word[0].text, "palavra");
+    }
+
+    #[test]
+    fn joins_hyphenated_line_break_and_apostrophe_elision() {
+        let pt_cfg = MergeConfig {
+            language: OcrLanguage::Portuguese,
+            ..MergeConfig::default()
+        };
+        let hyphen_lines = vec![
+            make_line("bem-", 100.0, 100.0, 80.0, 30.0),
+            make_line("estar", 100.0, 134.0, 90.0, 30.0),
+        ];
+        let merged_hyphen = auto_merge(hyphen_lines, 1000, 1000, &pt_cfg);
+        assert_eq!(merged_hyphen.len(), 1);
+        assert_eq!(merged_hyphen[0].text, "bem-estar");
+
+        let fr_cfg = MergeConfig {
+            language: OcrLanguage::French,
+            ..MergeConfig::default()
+        };
+        let elision_lines = vec![
+            make_line("l'", 100.0, 100.0, 40.0, 30.0),
+            make_line("esprit", 100.0, 134.0, 90.0, 30.0),
+        ];
+        let merged_elision = auto_merge(elision_lines, 1000, 1000, &fr_cfg);
+        assert_eq!(merged_elision.len(), 1);
+        assert_eq!(merged_elision[0].text, "l'esprit");
+    }
+
+    #[test]
+    fn respects_punctuation_and_cjk_no_space_rules() {
+        assert_eq!(line_separator("hello", "!", ScriptSpacing::Spaced), "");
+        assert_eq!(line_separator("¿", "qué", ScriptSpacing::Spaced), "");
+        assert_eq!(line_separator("日本", "語", ScriptSpacing::Unspaced), "");
+
+        let jp_cfg = MergeConfig {
+            language: OcrLanguage::Japanese,
+            ..MergeConfig::default()
+        };
+        let cjk_fragments = vec![
+            make_line("日本", 100.0, 100.0, 60.0, 30.0),
+            make_line("語学", 172.0, 100.0, 60.0, 30.0),
+        ];
+        let merged_cjk = auto_merge(cjk_fragments, 1000, 1000, &jp_cfg);
+        assert_eq!(merged_cjk.len(), 1);
+        assert_eq!(merged_cjk[0].text, "日本語学");
+    }
 }

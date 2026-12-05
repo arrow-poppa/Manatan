@@ -3,6 +3,11 @@ import { COLOR_THEMES, OcrBlock } from '@/Manatan/types';
 import { useOCR } from '@/Manatan/context/OCRContext';
 import { cleanPunctuation, lookupYomitan } from '@/Manatan/utils/api';
 import { isNoSpaceLanguage } from '@/Manatan/utils/language';
+import {
+    joinDisplayLinesWithOffsetMap,
+    joinOcrLines,
+    prepareLookupRequest,
+} from '@/Manatan/utils/wordBoundary';
 import { updateLastCard } from '@/Manatan/utils/anki';
 import { CropperModal } from '@/Manatan/components/CropperModal';
 import { createPortal } from 'react-dom';
@@ -172,12 +177,18 @@ export const TextBox: React.FC<{
         const pxH = block.tightBoundingBox.height * containerHeight;
 
         if (!isEditing) {
-            const displayTxt = cleanPunctuation(block.text, !isNoSpaceLanguage(settings.yomitanLanguage)).replace(/\u200B/g, '\n');
+            const displayTxt = cleanPunctuation(
+                block.text,
+                !isNoSpaceLanguage(settings.yomitanLanguage),
+                settings.yomitanLanguage,
+            ).replace(/\u200B/g, '\n');
             setFontSize(calculateFontSize(displayTxt, pxW + adj, pxH + adj, isVertical, settings));
         }
     }, [block, containerWidth, containerHeight, settings, isEditing, isVertical]);
 
-    let displayContent = isEditing ? block.text : cleanPunctuation(block.text, !isNoSpaceLanguage(settings.yomitanLanguage));
+    let displayContent = isEditing
+        ? block.text
+        : cleanPunctuation(block.text, !isNoSpaceLanguage(settings.yomitanLanguage), settings.yomitanLanguage);
     displayContent = displayContent.replace(/\u200B/g, '\n');
 
     useLayoutEffect(() => {
@@ -256,9 +267,9 @@ export const TextBox: React.FC<{
     const getCleanSentence = useCallback(() => {
         const isNoSpace = isNoSpaceLanguage(settings.yomitanLanguage);
         const preserveSpaces = !isNoSpace;
-        const joiner = isNoSpace ? '' : ' ';
-        let content = cleanPunctuation(block.text, preserveSpaces);
-        content = content.replace(/[\u200B\u000b\f\r\n]+/g, joiner);
+        const cleaned = cleanPunctuation(block.text, preserveSpaces, settings.yomitanLanguage);
+        const lines = cleaned.split(/[\u200B\u000b\f\r\n]+/).filter((line) => line.length > 0);
+        let content = joinOcrLines(lines).text;
         content = content.replace(/[\u0000-\u001f\u007f]/g, '');
         if (!isNoSpace) {
             content = content.replace(/\s{2,}/g, ' ').trim();
@@ -555,16 +566,22 @@ export const TextBox: React.FC<{
                 }
             }
 
-            const rawContent = cleanPunctuation(block.text, !isNoSpaceLanguage(settings.yomitanLanguage));
-            const cleanContent = rawContent.replace(/[\u200B\n\r]+/g, '');
-
-            const encoder = new TextEncoder();
-            const prefix = rawContent.substring(0, charOffset);
-            
-            const ignoredLength = (prefix.match(/[\u200B\n\r]/g) || []).length;
-            const adjustedOffset = Math.max(0, charOffset - ignoredLength);
-
-            const byteIndex = encoder.encode(cleanContent.substring(0, adjustedOffset)).length;
+            const rawContent = cleanPunctuation(
+                block.text,
+                !isNoSpaceLanguage(settings.yomitanLanguage),
+                settings.yomitanLanguage,
+            );
+            const displayText = rawContent.replace(/\u200B/g, '\n');
+            const mapped = joinDisplayLinesWithOffsetMap(displayText, charOffset);
+            const prepared = prepareLookupRequest({
+                text: mapped.joinedText,
+                tapOffset: mapped.joinedOffset,
+                language: settings.yomitanLanguage,
+                scanResolution: settings.scanResolution,
+                lineStart: mapped.lineStart,
+                lineEnd: mapped.lineEnd,
+            });
+            const cleanContent = prepared.text;
 
             setDictPopup({
                 visible: true,
@@ -580,9 +597,10 @@ export const TextBox: React.FC<{
             // Pass the resultGroupingMode setting here
             const results = await lookupYomitan(
                 cleanContent,
-                byteIndex,
+                prepared.byteIndex,
                 settings.resultGroupingMode,
-                settings.yomitanLanguage
+                settings.yomitanLanguage,
+                prepared.resolution,
             );
 
             const loadedResults = results === 'loading' ? [] : ((results as any).terms || results || []);
@@ -592,13 +610,17 @@ export const TextBox: React.FC<{
             if (results === 'loading') {
                  setDictPopup(prev => ({ ...prev, results: [], kanjiResults: [], isLoading: false, systemLoading: true }));
             } else {
+                const matchLen =
+                    (loadedResults && loadedResults[0]?.matchLen) ||
+                    Math.max(1, prepared.endChar - prepared.startChar);
+                const displayHighlight = mapped.mapJoinedRangeToDisplay(prepared.startChar, matchLen);
                 setDictPopup(prev => ({ 
                     ...prev, 
                     results: loadedResults,
                     kanjiResults: loadedKanji,
                     isLoading: false, 
                     systemLoading: false, 
-                    highlight: { imgSrc, index, startChar: charOffset, length: (loadedResults && loadedResults[0]?.matchLen) || 1 }
+                    highlight: { imgSrc, index, startChar: displayHighlight.startChar, length: displayHighlight.length }
                 }));
             }
         }

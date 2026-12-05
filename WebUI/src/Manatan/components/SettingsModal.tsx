@@ -10,6 +10,7 @@ import { COLOR_THEMES, DEFAULT_SETTINGS } from '@/Manatan/types';
 import { apiRequest, getAppVersion, checkForUpdates, triggerAppUpdate, installAppUpdate, getFrequencyDictionaries, getDictionaries } from '@/Manatan/utils/api';
 import { DictionaryManager } from './DictionaryManager';
 import { ProfileSettingsSection } from '@/Manatan/components/ProfileSettingsSection';
+import { effectiveScanResolution, effectiveSearchResolution } from '@/Manatan/utils/wordBoundary';
 import { getAnkiVersion, getDeckNames, getModelNames, getModelFields, logAnkiError } from '@/Manatan/utils/anki';
 import { ResetButton } from '@/base/components/buttons/ResetButton.tsx';
 import { Hotkey } from '@/features/reader/hotkeys/settings/components/Hotkey.tsx';
@@ -768,6 +769,43 @@ ${detail}`,
                             </div>
                             <div style={{ fontSize: '0.85em', color: '#aaa' }}>
                                 Dictionary import only runs after pressing <b>Finish</b> in Setup Wizard, or from explicit reset/import actions.
+                            </div>
+                        </div>
+
+                        <div style={{ marginTop: '12px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                                <label htmlFor="scanResolution" style={{ fontSize: '0.9em', color: '#ccc' }}>
+                                    Scan Resolution
+                                </label>
+                                <select
+                                    id="scanResolution"
+                                    value={localSettings.scanResolution || ''}
+                                    onChange={(e) => handleChange('scanResolution', e.target.value)}
+                                    style={{ padding: '6px', borderRadius: '4px', border: '1px solid #444', background: '#222', color: 'white' }}
+                                >
+                                    <option value="">
+                                        {`Auto (${effectiveScanResolution('', localSettings.yomitanLanguage) === 'word' ? 'Word' : 'Character'})`}
+                                    </option>
+                                    <option value="word">Word</option>
+                                    <option value="character">Character</option>
+                                </select>
+                            </div>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                                <label htmlFor="searchResolution" style={{ fontSize: '0.9em', color: '#ccc' }}>
+                                    Search Resolution
+                                </label>
+                                <select
+                                    id="searchResolution"
+                                    value={localSettings.searchResolution || ''}
+                                    onChange={(e) => handleChange('searchResolution', e.target.value)}
+                                    style={{ padding: '6px', borderRadius: '4px', border: '1px solid #444', background: '#222', color: 'white' }}
+                                >
+                                    <option value="">
+                                        {`Auto (${effectiveSearchResolution('', localSettings.yomitanLanguage) === 'word' ? 'Word' : 'Letter'})`}
+                                    </option>
+                                    <option value="word">Word</option>
+                                    <option value="letter">Letter</option>
+                                </select>
                             </div>
                         </div>
 

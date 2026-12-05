@@ -2,6 +2,7 @@ import React, { useCallback, useRef, useLayoutEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useOCR } from '@/Manatan/context/OCRContext';
 import { cleanPunctuation, lookupYomitan } from '@/Manatan/utils/api';
+import { prepareLookupRequest } from '@/Manatan/utils/wordBoundary';
 import { DictionaryView } from '@/Manatan/components/DictionaryView';
 import { DictionaryResult } from '@/Manatan/types';
 import { buildScopedCustomCss } from '@/Manatan/utils/customCss';
@@ -182,7 +183,7 @@ export const YomitanPopup = () => {
             }
         }
 
-        const cleanText = cleanPunctuation(lookupText, true).trim();
+        const cleanText = cleanPunctuation(lookupText, true, settings.yomitanLanguage).trim();
         if (!cleanText) return;
 
         const newEntry: LookupHistoryEntry = {
@@ -245,10 +246,14 @@ export const YomitanPopup = () => {
     }, [setDictPopup, navMode, historyIndex, maxHistory]);
 
     const handleWordClick = useCallback(async (text: string, position: number) => {
-        const textEncoder = new TextEncoder();
-        const prefixBytes = textEncoder.encode(text.slice(0, position)).length;
-        
-        const cleanText = cleanPunctuation(text, true).trim();
+        const rawText = cleanPunctuation(text, true, settings.yomitanLanguage);
+        const prepared = prepareLookupRequest({
+            text: rawText,
+            tapOffset: position,
+            language: settings.yomitanLanguage,
+            scanResolution: settings.scanResolution,
+        });
+        const cleanText = prepared.text.trim();
         if (!cleanText) return;
 
         const newEntry: LookupHistoryEntry = {
@@ -278,7 +283,13 @@ export const YomitanPopup = () => {
         }
 
         try {
-            const results = await lookupYomitan(cleanText, prefixBytes, settings.resultGroupingMode || 'grouped', settings.yomitanLanguage || 'japanese');
+            const results = await lookupYomitan(
+                prepared.text,
+                prepared.byteIndex,
+                settings.resultGroupingMode || 'grouped',
+                settings.yomitanLanguage || 'japanese',
+                prepared.resolution,
+            );
             const loadedResults = results === 'loading' ? [] : ((results as any).terms || results || []);
             const loadedKanji = results === 'loading' ? [] : ((results as any).kanji || []);
             const isSystemLoading = results === 'loading';

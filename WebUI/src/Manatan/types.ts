@@ -77,6 +77,11 @@ export type LookupTriggerKey =
     | 'alt'
     | 'super';
 
+export type ScanResolutionSetting = '' | 'word' | 'character';
+export type EffectiveScanResolution = 'word' | 'character';
+export type SearchResolutionSetting = '' | 'word' | 'letter';
+export type EffectiveSearchResolution = 'word' | 'letter';
+
 export interface ServerSettingsData { authUsername?: string; authPassword?: string; }
 
 export interface Settings {
@@ -108,6 +113,8 @@ export interface Settings {
     tapZonePercent: number;
     jimakuApiKey?: string;
     yomitanLanguage: YomitanLanguage;
+    scanResolution: ScanResolutionSetting;
+    searchResolution: SearchResolutionSetting;
     yomitanPopupWidthPx: number;
     yomitanPopupHeightPx: number;
     yomitanPopupScalePercent: number;
@@ -344,6 +351,8 @@ export const DEFAULT_SETTINGS: Settings = {
     tapZonePercent: 30,
     jimakuApiKey: '',
     yomitanLanguage: 'japanese',
+    scanResolution: '',
+    searchResolution: '',
     yomitanPopupWidthPx: 340,
     yomitanPopupHeightPx: 450,
     yomitanPopupScalePercent: 100,

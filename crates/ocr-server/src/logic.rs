@@ -217,12 +217,8 @@ pub fn get_cache_key(url: &str, language: Option<OcrLanguage>) -> String {
     }
 }
 
-fn post_process_text(text: String, language: OcrLanguage) -> String {
-    if language.prefers_no_space() {
-        text.replace(char::is_whitespace, "")
-    } else {
-        text
-    }
+fn post_process_text(text: String, _language: OcrLanguage) -> String {
+    crate::word_boundary::strip_spaces_between_unspaced(&text)
 }
 
 fn decode_avif_custom(bytes: &[u8]) -> anyhow::Result<DynamicImage> {
@@ -425,7 +421,7 @@ pub async fn get_raw_ocr_data(
         let chunk_png_bytes = image_buffer.into_inner();
 
         let lens_response = lens_client
-            .process_image_bytes(&chunk_png_bytes, Some("jp"))
+            .process_image_bytes(&chunk_png_bytes, Some(language.lens_language_hint()))
             .await
             .map_err(|err| anyhow!("Failed process_image_bytes: {err:?}"))?;
 
@@ -577,4 +573,29 @@ async fn fetch_and_process_internal(
     }
 
     Ok(final_results)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn post_process_text_strips_spaces_only_between_unspaced_characters() {
+        assert_eq!(
+            post_process_text("今日 は いい 天気".to_string(), OcrLanguage::Japanese),
+            "今日はいい天気"
+        );
+        assert_eq!(
+            post_process_text("Hello World".to_string(), OcrLanguage::English),
+            "Hello World"
+        );
+        assert_eq!(
+            post_process_text("日本語 Hello World テスト".to_string(), OcrLanguage::Japanese),
+            "日本語 Hello World テスト"
+        );
+        assert_eq!(
+            post_process_text("voy a escoger".to_string(), OcrLanguage::Spanish),
+            "voy a escoger"
+        );
+    }
 }

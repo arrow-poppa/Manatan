@@ -66,6 +66,7 @@ import { HotkeyScope } from '@/features/hotkeys/Hotkeys.types.ts';
 import { useOCR } from '@/Manatan/context/OCRContext.tsx';
 import ManatanLogo from '@/Manatan/assets/manatan_logo.png';
 import { cleanPunctuation, lookupYomitan } from '@/Manatan/utils/api.ts';
+import { prepareLookupRequest } from '@/Manatan/utils/wordBoundary';
 import { buildSentenceFuriganaFromLookup } from '@/Manatan/utils/japaneseFurigana';
 import { mapSentenceFieldValue, needsSentenceFuriganaMapping } from '@/Manatan/utils/sentenceField';
 import { buildScopedCustomCss } from '@/Manatan/utils/customCss';
@@ -2989,11 +2990,14 @@ export const AnimeVideoPlayer = ({
             }
 
             const safeCharOffset = Math.min(Math.max(charOffset, 0), text.length);
-            const fallbackHighlightRange = getSubtitleHighlightRange(text, safeCharOffset);
+            const prepared = prepareLookupRequest({
+                text,
+                tapOffset: safeCharOffset,
+                language: settings.yomitanLanguage,
+                scanResolution: settings.scanResolution,
+            });
+            const fallbackHighlightRange = getSubtitleHighlightRange(text, prepared.startChar);
             setHighlightedSubtitle(null);
-
-            const encoder = new TextEncoder();
-            const byteIndex = encoder.encode(text.substring(0, safeCharOffset)).length;
 
             const video = videoRef.current;
             if (!dictionaryVisible) {
@@ -3029,10 +3033,11 @@ export const AnimeVideoPlayer = ({
             dictionaryRequestRef.current = requestId;
 
             const results = await lookupYomitan(
-                text,
-                byteIndex,
+                prepared.text,
+                prepared.byteIndex,
                 settings.resultGroupingMode,
-                settings.yomitanLanguage
+                settings.yomitanLanguage,
+                prepared.resolution,
             );
             if (dictionaryRequestRef.current !== requestId) {
                 return;
@@ -3068,7 +3073,7 @@ export const AnimeVideoPlayer = ({
                 applyDictionaryHighlight(matchLen, {
                     cueKey,
                     text,
-                    start: safeCharOffset,
+                    start: prepared.startChar,
                     fallbackRange: fallbackHighlightRange,
                 });
                 // Update the first history entry's term to be the headword
@@ -3096,6 +3101,7 @@ export const AnimeVideoPlayer = ({
             safeSubtitleOffsetMs,
             settings.resultGroupingMode,
             settings.yomitanLanguage,
+            settings.scanResolution,
             wasPopupClosedRecently,
             applyDictionaryHighlight,
         ],
@@ -3116,10 +3122,14 @@ export const AnimeVideoPlayer = ({
     };
 
     const handleDictionaryWordClick = useCallback(async (text: string, position: number) => {
-        const textEncoder = new TextEncoder();
-        const prefixBytes = textEncoder.encode(text.slice(0, position)).length;
-        
-        const cleanText = cleanPunctuation(text, true).trim();
+        const rawText = cleanPunctuation(text, true, settings.yomitanLanguage);
+        const prepared = prepareLookupRequest({
+            text: rawText,
+            tapOffset: position,
+            language: settings.yomitanLanguage,
+            scanResolution: settings.scanResolution,
+        });
+        const cleanText = prepared.text.trim();
         if (!cleanText) return;
 
         const video = videoRef.current;
@@ -3149,7 +3159,13 @@ export const AnimeVideoPlayer = ({
         setDictionaryHistoryIndex(prev => Math.min(prev + 1, maxHistory - 1));
 
         try {
-            const results = await lookupYomitan(cleanText, prefixBytes, settings.resultGroupingMode || 'grouped', settings.yomitanLanguage || 'japanese');
+            const results = await lookupYomitan(
+                prepared.text,
+                prepared.byteIndex,
+                settings.resultGroupingMode || 'grouped',
+                settings.yomitanLanguage || 'japanese',
+                prepared.resolution,
+            );
             const loadedResults = results === 'loading' ? [] : ((results as any).terms || results || []);
             const loadedKanji = results === 'loading' ? [] : ((results as any).kanji || []);
             const isSystemLoading = results === 'loading';

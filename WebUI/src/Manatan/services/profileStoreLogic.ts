@@ -154,6 +154,16 @@ export const normalizeSavedSettings = (savedSettings?: Partial<Settings> | null)
         normalizedSettings.yomitanLanguage = normalizeYomitanLanguage(normalizedSettings.yomitanLanguage);
     }
 
+    if (normalizedSettings.scanResolution !== undefined) {
+        const rawScan = normalizedSettings.scanResolution;
+        normalizedSettings.scanResolution = rawScan === 'word' || rawScan === 'character' ? rawScan : '';
+    }
+
+    if (normalizedSettings.searchResolution !== undefined) {
+        const rawSearch = normalizedSettings.searchResolution;
+        normalizedSettings.searchResolution = rawSearch === 'word' || rawSearch === 'letter' ? rawSearch : '';
+    }
+
     return normalizedSettings;
 };
 

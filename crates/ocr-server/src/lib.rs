@@ -4,6 +4,7 @@ pub mod language;
 pub mod logic;
 pub mod merge;
 pub mod state;
+pub mod word_boundary;
 
 use std::path::PathBuf;
 

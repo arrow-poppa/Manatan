@@ -15,7 +15,11 @@ use sha2::{Digest, Sha256};
 use tracing::{error, info, warn};
 use wordbase_api::{DictionaryId, Record, Term, dict::yomitan::GlossaryTag};
 
-use crate::{ServerState, import, lookup::KanjiEntry, state::AppState};
+use crate::{
+    ServerState, import,
+    lookup::{KanjiEntry, LookupResolution},
+    state::AppState,
+};
 
 #[cfg(target_os = "ios")]
 unsafe extern "C" {
@@ -30,6 +34,7 @@ pub struct LookupParams {
     // Optional toggle for grouping results (defaults to true in handler)
     pub group: Option<bool>,
     pub language: Option<DictionaryLanguage>,
+    pub resolution: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1511,11 +1516,13 @@ pub async fn lookup_handler(
         ));
     }
 
-    let raw_results = state.lookup.search(
+    let resolution = LookupResolution::from_param(params.resolution.as_deref());
+    let raw_results = state.lookup.search_with_resolution(
         &state.app,
         &params.text,
         cursor_idx,
         language.deinflect_language(),
+        resolution,
     );
 
     let dict_meta: std::collections::HashMap<DictionaryId, (String, Option<String>)> = {

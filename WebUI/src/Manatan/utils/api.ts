@@ -1,4 +1,10 @@
-import { DictionaryResult, LookupResponse, YomitanLanguage } from '../types';
+import {
+    DictionaryResult,
+    EffectiveScanResolution,
+    EffectiveSearchResolution,
+    LookupResponse,
+    YomitanLanguage,
+} from '../types';
 import { isNoSpaceLanguage } from '@/Manatan/utils/language';
 
 export type AuthCredentials = { user?: string; pass?: string };
@@ -82,13 +88,15 @@ export const lookupYomitan = async (
     text: string, 
     index: number = 0, 
     groupingMode: 'grouped' | 'flat' = 'grouped',
-    language?: YomitanLanguage
+    language?: YomitanLanguage,
+    resolution?: EffectiveScanResolution | EffectiveSearchResolution,
 ): Promise<LookupResponse | 'loading'> => {
     try {
         // Convert dropdown value to backend boolean
         const groupParam = groupingMode === 'grouped';
         const languageParam = language ? `&language=${encodeURIComponent(language)}` : '';
-        const url = `/api/yomitan/lookup?text=${encodeURIComponent(text)}&index=${index}&group=${groupParam}${languageParam}`;
+        const resolutionParam = resolution ? `&resolution=${encodeURIComponent(resolution)}` : '';
+        const url = `/api/yomitan/lookup?text=${encodeURIComponent(text)}&index=${index}&group=${groupParam}${languageParam}${resolutionParam}`;
         const res = await apiRequest<any>(url);
         
         if (res && res.error === 'loading') return 'loading';
@@ -324,8 +332,15 @@ export const logDebug = (msg: string, isDebug: boolean) => {
     if (isDebug) console.log(`[OCR PC Hybrid] ${new Date().toLocaleTimeString()} ${msg}`);
 };
 
-export const cleanPunctuation = (text: string, preserveSpaces: boolean = false): string => {
+export const cleanPunctuation = (
+    text: string,
+    preserveSpaces: boolean = false,
+    language?: YomitanLanguage,
+): string => {
     if (!text) return text;
+    if (language !== undefined && !isNoSpaceLanguage(language)) {
+        return text;
+    }
     let t = text
         .replace(/<ruby[^>]*>(.*?)<rt[^>]*>.*?<\/rt><\/ruby>/g, '$1')
         .replace(/<ruby[^>]*>(.*?)<\/ruby>/g, '$1')

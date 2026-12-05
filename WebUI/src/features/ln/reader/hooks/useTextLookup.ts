@@ -3,10 +3,9 @@
  */
 
 import { useCallback } from 'react';
-import type { YomitanLanguage } from '@/Manatan/types';
 import { useOCR } from '@/Manatan/context/OCRContext';
 import { lookupYomitan } from '@/Manatan/utils/api';
-import { isNoSpaceLanguage } from '@/Manatan/utils/language';
+import { prepareLookupRequest } from '@/Manatan/utils/wordBoundary';
 
 const BLOCK_TAGS = new Set(['P', 'DIV', 'SECTION', 'ARTICLE', 'LI', 'TD', 'TH', 'BLOCKQUOTE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6']);
 const SENTENCE_END_SET = new Set(['。', '！', '？', '；', '.', '!', '?', ';']);
@@ -14,8 +13,6 @@ const MAX_SENTENCE_LENGTH = 50;
 const INTERACTIVE_SELECTORS = 'a, button, input, ruby rt, img, .nav-btn, .reader-progress, .reader-slider-wrap';
 const WHITESPACE_REGEX = /\s/;
 const LOOKUP_ROOT_SELECTOR = '[data-block-id], p, li, td, th, blockquote, h1, h2, h3, h4, h5, h6, section, article';
-const UNICODE_WORD_CHAR_REGEX = /[\p{L}\p{N}]/u;
-const WORD_CONNECTORS = new Set(["'", '’', '-', '‐', '‑', '–', '—']);
 
 const textEncoder = new TextEncoder();
 
@@ -23,45 +20,6 @@ const isNodeInDocument = (node: Node | null | undefined): boolean =>
     !!node && node.isConnected && node.ownerDocument === document;
 
 const clampOffset = (offset: number, textLength: number): number => Math.min(Math.max(offset, 0), textLength);
-const isWordChar = (value: string): boolean => UNICODE_WORD_CHAR_REGEX.test(value);
-
-const isWordContinuationAt = (text: string, index: number): boolean => {
-    if (index < 0 || index >= text.length) {
-        return false;
-    }
-
-    const char = text[index];
-    if (isWordChar(char)) {
-        return true;
-    }
-
-    if (!WORD_CONNECTORS.has(char)) {
-        return false;
-    }
-
-    if (index <= 0 || index + 1 >= text.length) {
-        return false;
-    }
-
-    return isWordChar(text[index - 1]) && isWordChar(text[index + 1]);
-};
-
-const getLookupStartOffset = (text: string, offset: number, language?: YomitanLanguage): number => {
-    const safeOffset = clampOffset(offset, text.length);
-    if (safeOffset <= 0 || isNoSpaceLanguage(language)) {
-        return safeOffset;
-    }
-
-    let wordStart = safeOffset;
-    while (
-        wordStart > 0
-        && !WHITESPACE_REGEX.test(text[wordStart - 1])
-        && isWordContinuationAt(text, wordStart - 1)
-    ) {
-        wordStart -= 1;
-    }
-    return wordStart;
-};
 
 const getCaretRange = (x: number, y: number) => {
     const pos = (document as any).caretPositionFromPoint?.(x, y);
@@ -314,11 +272,13 @@ export function useTextLookup() {
             return false;
         }
 
-        const lookupOffset = getLookupStartOffset(
-            charInfo.node.textContent || '',
-            charInfo.offset,
-            settings.yomitanLanguage
-        );
+        const preparedNodeLookup = prepareLookupRequest({
+            text: charInfo.node.textContent || '',
+            tapOffset: charInfo.offset,
+            language: settings.yomitanLanguage,
+            scanResolution: settings.scanResolution,
+        });
+        const lookupOffset = preparedNodeLookup.startChar;
         const initialLookupRoot = getLookupRootNode(charInfo.node);
         const initialRootCharIndex = getRootCharIndex(initialLookupRoot, charInfo.node, lookupOffset);
         const initialBlockId = initialLookupRoot.nodeType === Node.ELEMENT_NODE
@@ -344,7 +304,7 @@ export function useTextLookup() {
             systemLoading: false,
             highlight: {
                 startChar: lookupOffset,
-                length: 1,
+                length: Math.max(1, preparedNodeLookup.endChar - preparedNodeLookup.startChar),
                 rects: [{
                     x: charInfo.rect.left,
                     y: charInfo.rect.top,
@@ -360,7 +320,8 @@ export function useTextLookup() {
             sentence,
             byteOffset,
             settings.resultGroupingMode || 'grouped',
-            settings.yomitanLanguage
+            settings.yomitanLanguage,
+            preparedNodeLookup.resolution,
         );
 
         const loadedResults = results === 'loading' ? [] : ((results as any).terms || results || []);
@@ -409,11 +370,12 @@ export function useTextLookup() {
                         const startCharInfo = getCharacterAtPoint(e.clientX, e.clientY);
                         if (startCharInfo && isNodeInDocument(startCharInfo.node)) {
                             startNode = startCharInfo.node;
-                            highlightStartOffset = getLookupStartOffset(
-                                startCharInfo.node.textContent || '',
-                                startCharInfo.offset,
-                                settings.yomitanLanguage
-                            );
+                            highlightStartOffset = prepareLookupRequest({
+                                text: startCharInfo.node.textContent || '',
+                                tapOffset: startCharInfo.offset,
+                                language: settings.yomitanLanguage,
+                                scanResolution: settings.scanResolution,
+                            }).startChar;
                             traversalRoot = getLookupRootNode(startNode);
                         }
                     }
@@ -486,7 +448,7 @@ export function useTextLookup() {
         }));
 
         return true;
-    }, [settings.enableYomitan, settings.resultGroupingMode, settings.yomitanLanguage, getCharacterAtPoint, getSentenceContext, setDictPopup]);
+    }, [settings.enableYomitan, settings.resultGroupingMode, settings.yomitanLanguage, settings.scanResolution, getCharacterAtPoint, getSentenceContext, setDictPopup]);
 
     return {
         tryLookup,

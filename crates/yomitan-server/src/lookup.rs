@@ -42,6 +42,26 @@ pub struct LookupService {
 const COMPACT_GLOSSARY_BIN_V1_PREFIX: &[u8; 4] = b"MGB1";
 const COMPACT_GLOSSARY_JSON_V1_PREFIX: &[u8; 4] = b"MGC1";
 
+pub const CHAR_SCAN_MAX_CHARS: usize = 24;
+pub const WORD_SCAN_MAX_WORDS: usize = 6;
+pub const WORD_SCAN_MAX_CHARS: usize = 64;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LookupResolution {
+    #[default]
+    Character,
+    Word,
+}
+
+impl LookupResolution {
+    pub fn from_param(value: Option<&str>) -> Self {
+        match value.map(str::trim).map(str::to_ascii_lowercase).as_deref() {
+            Some("word") => Self::Word,
+            _ => Self::Character,
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct CompactGlossaryPayloadV1 {
     popularity: i64,
@@ -85,6 +105,23 @@ impl LookupService {
         cursor_offset: usize,
         language: DeinflectLanguage,
     ) -> Vec<(RecordEntry, Option<Vec<GlossaryTag>>)> {
+        self.search_with_resolution(
+            state,
+            text,
+            cursor_offset,
+            language,
+            LookupResolution::Character,
+        )
+    }
+
+    pub fn search_with_resolution(
+        &self,
+        state: &AppState,
+        text: &str,
+        cursor_offset: usize,
+        language: DeinflectLanguage,
+        resolution: LookupResolution,
+    ) -> Vec<(RecordEntry, Option<Vec<GlossaryTag>>)> {
         let mut results = Vec::new();
         let mut processed_candidates = HashSet::new();
 
@@ -118,16 +155,25 @@ impl LookupService {
         }
 
         let search_text = &text[start_index..];
-        let chars: Vec<char> = search_text.chars().take(24).collect();
         let mut decoder = snap::raw::Decoder::new();
 
-        let mut substrings = Vec::new();
-        for len in (1..=chars.len()).rev() {
-            let substring: String = chars[0..len].iter().collect();
-            substrings.push((len, substring.clone()));
+        let substrings: Vec<String> = match resolution {
+            LookupResolution::Character => {
+                let chars: Vec<char> = search_text.chars().take(CHAR_SCAN_MAX_CHARS).collect();
+                (1..=chars.len())
+                    .rev()
+                    .map(|len| chars[0..len].iter().collect())
+                    .collect()
+            }
+            LookupResolution::Word => collect_word_bounded_prefixes(search_text),
+        };
 
-            // Skip single character Latin/Symbol lookups unless explicitly desired
-            if should_skip_single_character(language)
+        for substring in substrings {
+            let len = substring.chars().count();
+
+            // Skip single character Latin/Symbol lookups in character mode unless explicitly desired
+            if resolution == LookupResolution::Character
+                && should_skip_single_character(language)
                 && len < 2
                 && !substring.eq_ignore_ascii_case("a")
                 && !substring.eq_ignore_ascii_case("i")
@@ -824,4 +870,285 @@ fn should_lowercase(language: DeinflectLanguage) -> bool {
             | DeinflectLanguage::Latin
             | DeinflectLanguage::Mongolian
     )
+}
+
+fn is_internal_word_connector(ch: char) -> bool {
+    matches!(ch, '\'' | '\u{2019}' | '-' | '\u{2010}' | '\u{2011}')
+}
+
+fn is_combining_mark(ch: char) -> bool {
+    let cp = ch as u32;
+    (0x0300..=0x036F).contains(&cp)
+        || (0x1AB0..=0x1AFF).contains(&cp)
+        || (0x1DC0..=0x1DFF).contains(&cp)
+        || (0x20D0..=0x20FF).contains(&cp)
+        || (0xFE20..=0xFE2F).contains(&cp)
+}
+
+fn is_word_core_char(ch: char) -> bool {
+    ch.is_alphanumeric() || is_combining_mark(ch)
+}
+
+fn is_word_char_at(chars: &[char], idx: usize) -> bool {
+    let Some(&ch) = chars.get(idx) else {
+        return false;
+    };
+    if is_word_core_char(ch) {
+        return true;
+    }
+    if !is_internal_word_connector(ch) {
+        return false;
+    }
+    idx > 0
+        && idx + 1 < chars.len()
+        && is_word_core_char(chars[idx - 1])
+        && is_word_core_char(chars[idx + 1])
+}
+
+fn is_horizontal_space(ch: char) -> bool {
+    ch == ' ' || ch == '\t' || ch == '\u{00A0}'
+}
+
+/// Collects word-bounded prefix candidates (longest to shortest) from `search_text`, bounded by at
+/// most `WORD_SCAN_MAX_WORDS` words and `WORD_SCAN_MAX_CHARS` characters. Never returns a candidate
+/// that terminates mid-word.
+pub fn collect_word_bounded_prefixes(search_text: &str) -> Vec<String> {
+    let line_text = search_text
+        .split(['\n', '\r', '\u{200B}'])
+        .next()
+        .unwrap_or("");
+    let all_chars: Vec<char> = line_text.chars().take(WORD_SCAN_MAX_CHARS + 2).collect();
+    if all_chars.is_empty() {
+        return Vec::new();
+    }
+
+    let window_len = all_chars.len().min(WORD_SCAN_MAX_CHARS);
+    let mut word_ends = Vec::new();
+    let mut pos = 0usize;
+
+    while word_ends.len() < WORD_SCAN_MAX_WORDS && pos < window_len {
+        let word_start = pos;
+        while pos < window_len && is_word_char_at(&all_chars, pos) {
+            pos += 1;
+        }
+        if pos == word_start {
+            break;
+        }
+
+        // If we hit the char window limit and the next character continues the same word, drop this
+        // truncated word so we never match mid-word.
+        if pos == window_len && pos < all_chars.len() && is_word_char_at(&all_chars, pos) {
+            break;
+        }
+
+        word_ends.push(pos);
+
+        let ws_start = pos;
+        while pos < window_len && is_horizontal_space(all_chars[pos]) {
+            pos += 1;
+        }
+        if pos == ws_start {
+            break;
+        }
+    }
+
+    word_ends
+        .into_iter()
+        .rev()
+        .map(|end| all_chars[0..end].iter().collect())
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use wordbase_api::dict::yomitan::{Glossary, structured};
+
+    use super::*;
+    use crate::state::DictionaryData;
+
+    fn make_test_state(terms: &[(&str, &str)]) -> (AppState, std::path::PathBuf) {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("time")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "manatan_lookup_test_{}_{}",
+            std::process::id(),
+            nanos
+        ));
+        let state = AppState::new(dir.clone());
+        let dict_id = DictionaryId(1);
+        {
+            let mut dicts = state.dictionaries.write().expect("lock");
+            dicts.insert(
+                dict_id,
+                DictionaryData {
+                    id: dict_id,
+                    name: "TestDict".to_string(),
+                    priority: 0,
+                    enabled: true,
+                    styles: None,
+                },
+            );
+        }
+
+        let conn = state.pool.get().expect("conn");
+        let mut encoder = snap::raw::Encoder::new();
+        for (term, gloss) in terms {
+            let stored = StoredRecord {
+                dictionary_id: dict_id,
+                record: Record::YomitanGlossary(Glossary {
+                    popularity: 100,
+                    tags: vec![],
+                    content: vec![structured::Content::String((*gloss).to_string())],
+                }),
+                term_tags: None,
+                reading: None,
+                headword: Some((*term).to_string()),
+            };
+            let json = serde_json::to_vec(&stored).expect("serialize");
+            let compressed = encoder.compress_vec(&json).expect("compress");
+            conn.execute(
+                "INSERT INTO terms (term, reading, dictionary_id, json) VALUES (?1, ?2, ?3, ?4)",
+                rusqlite::params![term, "", dict_id.0, compressed],
+            )
+            .expect("insert term");
+        }
+
+        (state, dir)
+    }
+
+    #[test]
+    fn word_mode_matches_phrasal_entries_longest_first() {
+        let (state, dir) = make_test_state(&[("look", "to see"), ("look up", "to search for")]);
+        let service = LookupService::new();
+
+        let results = service.search_with_resolution(
+            &state,
+            "look up the word",
+            0,
+            DeinflectLanguage::English,
+            LookupResolution::Word,
+        );
+
+        assert!(!results.is_empty());
+        assert_eq!(results[0].0.span_chars.end, "look up".chars().count() as u64);
+        let headwords: Vec<String> = results
+            .iter()
+            .map(|(entry, _)| match &entry.term {
+                Term::Full(h, _) | Term::Headword(h) => h.to_string(),
+                Term::Reading(r) => r.to_string(),
+            })
+            .collect();
+        assert_eq!(headwords[0], "look up");
+        assert!(headwords.contains(&"look".to_string()));
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn word_mode_never_matches_mid_word_for_spaced_languages() {
+        let (state, dir) =
+            make_test_state(&[("pal", "friend"), ("palav", "prefix"), ("test", "exam")]);
+        let service = LookupService::new();
+
+        let pt_results = service.search_with_resolution(
+            &state,
+            "palavra",
+            0,
+            DeinflectLanguage::Portuguese,
+            LookupResolution::Word,
+        );
+        assert!(pt_results.is_empty());
+
+        let en_results = service.search_with_resolution(
+            &state,
+            "testing",
+            0,
+            DeinflectLanguage::English,
+            LookupResolution::Word,
+        );
+        assert!(en_results.is_empty());
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn word_mode_deinflects_whole_word_and_preserves_connectors() {
+        let (state, dir) = make_test_state(&[("run", "move fast"), ("bem-estar", "well-being")]);
+        let service = LookupService::new();
+
+        let inflected = service.search_with_resolution(
+            &state,
+            "running quickly",
+            0,
+            DeinflectLanguage::English,
+            LookupResolution::Word,
+        );
+        assert!(!inflected.is_empty());
+        assert_eq!(inflected[0].0.span_chars.end, "running".chars().count() as u64);
+
+        let hyphenated = service.search_with_resolution(
+            &state,
+            "bem-estar social",
+            0,
+            DeinflectLanguage::Portuguese,
+            LookupResolution::Word,
+        );
+        assert!(!hyphenated.is_empty());
+        assert_eq!(
+            hyphenated[0].0.span_chars.end,
+            "bem-estar".chars().count() as u64
+        );
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn character_mode_preserves_existing_prefix_scan() {
+        let (state, dir) = make_test_state(&[("日本語", "Japanese"), ("test", "exam")]);
+        let service = LookupService::new();
+
+        let jp_results = service.search_with_resolution(
+            &state,
+            "日本語のテスト",
+            0,
+            DeinflectLanguage::Japanese,
+            LookupResolution::Character,
+        );
+        assert!(!jp_results.is_empty());
+        assert_eq!(jp_results[0].0.span_chars.end, 3);
+
+        let en_char_results = service.search_with_resolution(
+            &state,
+            "testing",
+            0,
+            DeinflectLanguage::English,
+            LookupResolution::Character,
+        );
+        assert!(!en_char_results.is_empty());
+        assert_eq!(en_char_results[0].0.span_chars.end, 4);
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn word_prefix_collector_enforces_word_and_char_limits_without_mid_word_cut() {
+        let many_words = "one two three four five six seven eight";
+        let prefixes = collect_word_bounded_prefixes(many_words);
+        assert_eq!(prefixes.len(), WORD_SCAN_MAX_WORDS);
+        assert_eq!(prefixes[0], "one two three four five six");
+        assert_eq!(prefixes.last().map(String::as_str), Some("one"));
+
+        let long_tail = format!("{} supercalifragilisticexpialidocious", "a ".repeat(25).trim());
+        let long_prefixes = collect_word_bounded_prefixes(&long_tail);
+        assert!(
+            long_prefixes
+                .iter()
+                .all(|p| p.chars().count() <= WORD_SCAN_MAX_CHARS)
+        );
+        assert!(long_prefixes.iter().all(|p| !p.contains("supercal")));
+    }
 }

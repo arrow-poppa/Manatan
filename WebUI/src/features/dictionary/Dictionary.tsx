@@ -18,6 +18,7 @@ import { DictionaryResult } from '@/Manatan/types';
 import { DictionaryView } from '@/Manatan/components/DictionaryView';
 import { useOCR } from '@/Manatan/context/OCRContext';
 import { cleanPunctuation, lookupYomitan } from '@/Manatan/utils/api';
+import { effectiveSearchResolution } from '@/Manatan/utils/wordBoundary';
 import { useAppTitle } from '@/features/navigation-bar/hooks/useAppTitle';
 
 const getLookupTextFromHref = (href: string, fallback: string) => {
@@ -108,10 +109,11 @@ export const Dictionary = () => {
         }
 
         const res = await lookupYomitan(
-            cleanPunctuation(term, true),
+            cleanPunctuation(term, true, settings.yomitanLanguage),
             0,
             settings.resultGroupingMode || 'grouped',
-            settings.yomitanLanguage || 'japanese'
+            settings.yomitanLanguage || 'japanese',
+            effectiveSearchResolution(settings.searchResolution, settings.yomitanLanguage),
         );
         
         console.log('[Dictionary] Raw lookup result:', JSON.stringify(res, null, 2));
@@ -128,7 +130,7 @@ export const Dictionary = () => {
         }
 
         return { results: loadedResults, kanjiResults: loadedKanji, isSystemLoading };
-    }, [settings.resultGroupingMode, settings.yomitanLanguage]);
+    }, [settings.resultGroupingMode, settings.yomitanLanguage, settings.searchResolution]);
 
     // Debounced search for text input
     useEffect(() => {

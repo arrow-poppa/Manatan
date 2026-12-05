@@ -1,4 +1,5 @@
 import type { YomitanLanguage } from '@/Manatan/types';
+import noSpaceLanguagesData from '@/Manatan/utils/noSpaceLanguages.json';
 
 export interface YomitanLanguageOption {
     value: YomitanLanguage;
@@ -62,7 +63,13 @@ export const getYomitanLanguageLabel = (language?: YomitanLanguage): string => {
     return LANGUAGE_LABEL_MAP[language] ?? language;
 };
 
-const NO_SPACE_LANGUAGES: YomitanLanguage[] = ['japanese', 'chinese', 'cantonese', 'thai', 'lao', 'khmer'];
+const VALID_YOMITAN_LANGUAGES: ReadonlySet<string> = new Set(YOMITAN_LANGUAGE_OPTIONS.map((option) => option.value));
+
+export const NO_SPACE_LANGUAGES: ReadonlyArray<YomitanLanguage> = noSpaceLanguagesData.noSpaceLanguages.filter(
+    (language): language is YomitanLanguage => VALID_YOMITAN_LANGUAGES.has(language),
+);
+
+const NO_SPACE_LANGUAGE_SET: ReadonlySet<YomitanLanguage> = new Set(NO_SPACE_LANGUAGES);
 
 export const isNoSpaceLanguage = (language?: YomitanLanguage): boolean =>
-    NO_SPACE_LANGUAGES.includes(language || 'japanese');
+    NO_SPACE_LANGUAGE_SET.has(language || 'japanese');

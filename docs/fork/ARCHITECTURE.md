@@ -54,19 +54,28 @@ flowchart LR
 ## Key Flows (Implemented)
 
 ### Dictionary Lookup
-- **Client:** `lookupYomitan` (`WebUI/src/Manatan/utils/api.ts:81-102`) calls `GET /api/yomitan/lookup?text=...&index=...&group=...&language=...`.
-  - `index` is a **UTF-8 byte offset** (computed via `TextEncoder`, e.g., `WebUI/src/Manatan/components/TextBox.tsx:561-567`).
-  - `matchLen` returned per term is measured in **characters** (`crates/yomitan-server/src/lookup.rs:171,196-199`, `crates/yomitan-server/src/handlers.rs:1534`).
-- **Server:** `LookupService::search` (`crates/yomitan-server/src/lookup.rs:81-247`) snaps `cursor_offset` to a UTF-8 char boundary, takes up to 24 characters (`L121`), scans prefixes from longest to shortest (`L125-213`), runs language-specific deinflections, and queries `terms` in SQLite. There is **no word-boundary enforcement**.
-- **Caller & language caveats:**
-  - Only the LN reader snaps the tapped offset back to a word start (`WebUI/src/features/ln/reader/hooks/useTextLookup.ts:49-64`). Manga (`WebUI/src/Manatan/components/TextBox.tsx:482-568`) and anime subtitles (`WebUI/src/features/anime/reader/components/AnimeVideoPlayer.tsx:2978`) send the raw tapped offset.
-  - `cleanPunctuation` (`WebUI/src/Manatan/utils/api.ts:327-353`) applies Japanese punctuation normalization regardless of language, and `TextBox.tsx:559` strips newlines (`[\u200B\n\r]+`), which can join adjacent Latin lines.
-  - No-space language lists diverge: TypeScript lists `japanese`, `chinese`, `cantonese`, `thai`, `lao`, `khmer` (`WebUI/src/Manatan/utils/language.ts:3-10`), while Rust `OcrLanguage::prefers_no_space` lists only `Japanese`, `Chinese`, `Cantonese` (`crates/ocr-server/src/language.rs:107-112`).
-- **Shared popup UI:** `DictionaryView` (`WebUI/src/Manatan/components/DictionaryView.tsx:1158`) is shared by `YomitanPopup` (manga + LN, mounted once globally in `WebUI/src/Manatan/OCRManager.tsx:139`), `AnimeVideoPlayer`, and `Dictionary.tsx`.
+- **Client:** `lookupYomitan` (`WebUI/src/Manatan/utils/api.ts`) calls `GET /api/yomitan/lookup?text=...&index=...&group=...&language=...&resolution=...`.
+  - `index` is a **UTF-8 byte offset** (computed via `TextEncoder`).
+  - `resolution` is optional (`word`, `character`, or `letter`; omitted defaults to character scanning for backward compatibility).
+  - `matchLen` returned per term is measured in **characters** (`crates/yomitan-server/src/lookup.rs`, `crates/yomitan-server/src/handlers.rs`).
+- **Word-boundary policy (`WebUI/src/Manatan/utils/wordBoundary.ts`):**
+  - Shared helper `prepareLookupRequest` is used across all four lookup call sites: manga `TextBox.handleInteract`, LN `useTextLookup`, anime `AnimeVideoPlayer.performSubtitleLookup` (and `handleDictionaryWordClick`), and `YomitanPopup.handleWordClick`.
+  - Per-profile settings `scanResolution` (`'' | 'word' | 'character'`, default `''` Auto) and `searchResolution` (`'' | 'word' | 'letter'`, default `''` Auto) persist through the ADR-05 profile snapshot shape (`manatan_profile_settings_v1:<id>`).
+  - Auto defaults to `'word'` for spaced languages (Portuguese, Spanish, English, etc.) and `'character'` / `'letter'` for Japanese, Chinese, Cantonese, Korean, and blank/unknown; explicit overrides always win.
+  - In word mode, `buildLookupSelection` re-anchors to the word start, preserves internal word connectors (`'`, `’`, `-`, `‐`, `‑`), and clamps to the active line.
+- **Server:** `LookupService::search_with_resolution` (`crates/yomitan-server/src/lookup.rs`) snaps `cursor_offset` to a UTF-8 char boundary:
+  - In `LookupResolution::Word` mode, `collect_word_bounded_prefixes` scans up to `WORD_SCAN_MAX_WORDS` (6) words and `WORD_SCAN_MAX_CHARS` (64) characters, trying word-bounded candidates from longest down so phrasal/multi-word entries (e.g. `"look up"` in `"look up the word"`) still match while never matching mid-word, with language-specific deinflection applied per candidate.
+  - In `LookupResolution::Character` mode, the existing 24-character (`CHAR_SCAN_MAX_CHARS`) prefix scan is unchanged.
+- **Language-agnostic text handling:**
+  - `cleanPunctuation` (`WebUI/src/Manatan/utils/api.ts`) runs only for no-space languages when `language` is passed.
+  - `TextBox.tsx` joins multi-line OCR text with script-aware `lineSeparator` (`joinOcrLines` / `joinDisplayLinesWithOffsetMap`).
+  - Single shared no-space language list: `WebUI/src/Manatan/utils/noSpaceLanguages.json` (`japanese`, `chinese`, `cantonese`, `thai`, `lao`, `khmer`), imported by TypeScript (`WebUI/src/Manatan/utils/language.ts`) and embedded at compile time by Rust (`crates/ocr-server/src/language.rs` via `include_str!`).
+- **Shared popup UI:** `DictionaryView` (`WebUI/src/Manatan/components/DictionaryView.tsx`) is shared by `YomitanPopup` (manga + LN, mounted once globally in `WebUI/src/Manatan/OCRManager.tsx`), `AnimeVideoPlayer`, and `Dictionary.tsx`.
 
 ### OCR
-- **Engine:** `crates/ocr-server` uses Google Lens exclusively via `chrome_lens_ocr::LensClient` (`crates/ocr-server/src/logic.rs:4,427-430`).
-- **Hardcoded language hint:** Even though requests carry `OcrLanguage`, the Lens call hardcodes `Some("jp")` (`crates/ocr-server/src/logic.rs:428`).
+- **Engine:** `crates/ocr-server` uses Google Lens exclusively via `chrome_lens_ocr::LensClient` (`crates/ocr-server/src/logic.rs`).
+- **Language hint:** `OcrLanguage::lens_language_hint` (`crates/ocr-server/src/language.rs`) maps each `OcrLanguage` to its BCP 47 / ISO 639 code (e.g., `"ja"`, `"en"`, `"pt"`, `"es"`, `"yue"`) and passes it to `process_image_bytes`.
+- **Script-aware merging & post-processing:** `crates/ocr-server/src/word_boundary.rs` + `merge.rs` join same-row fragments by script and pixel-relative gap ratio (`CONTINUATION_GAP_RATIO = 0.18`), join hyphenated line-breaks and apostrophe elisions (`l'` + `esprit`), and respect punctuation and unspaced script rules. `post_process_text` (`crates/ocr-server/src/logic.rs`) strips spaces only between unspaced characters.
 - **Hardcoded loopback image fetch:** `fetch_and_process_internal` rewrites image URLs to `http://127.0.0.1:4568` (`crates/ocr-server/src/logic.rs:524-532`), and proxy/settings lookups also target `http://127.0.0.1:4568` (`L52,109`).
 - **Result & cache keys:** Output is flat `OcrResult { text, tightBoundingBox, isMerged, forcedOrientation }` (`crates/ocr-server/src/logic.rs:158-169`). SQLite persistence (`ocr-cache.db`, `crates/ocr-server/src/state.rs:52-88`) keys entries via `get_cache_key` (`logic.rs:182-218`) as `lang/<language>/<path>` (stripping `sourceId`, with no engine dimension). WebUI's in-memory `ocrCache` (`WebUI/src/Manatan/context/OCRContext.tsx:163`, `WebUI/src/Manatan/components/ImageOverlay.tsx:202`) is keyed only by `img.src`.
 
@@ -108,7 +117,6 @@ flowchart LR
 
 All items below are **planned** roadmap work and do not exist in the current codebase:
 
-- **Word-boundary lookup policy (Planned — Stage 3):** Shared `WebUI/src/Manatan/utils/wordBoundary.ts` and optional `resolution` parameter on `LookupParams` (`crates/yomitan-server/src/lookup.rs`) so spaced scripts scan whole words/phrasal entries while CJK/Thai-like scripts keep character scanning.
 - **AI explanation box (Planned — Stage 4):** `WebUI/src/Manatan/ai/` direct-`fetch` BYOK client + context-level state store, rendered as `AiExplanationBox` inside `WebUI/src/Manatan/components/DictionaryView.tsx` before the results list (`~L1321`), matching Manatan's existing popup styling and reaching manga/LN/anime/dictionary from one insertion point.
 - **`OcrEngine` seam & model downloader (Planned — Stage 5A):** Introduce `trait OcrEngine` and an engine registry in `crates/ocr-server` (`create_router(cache_dir, engines)` in both binaries), move Lens behind `LensEngine`, add `engine` to SQLite cache keys (`engine/{id}/lang/{lang}/...`) and WebUI `ocrCache`, expose `GET /engines`, and add a pinned SHA-256-verified downloader. Subsequent local engines plug into this seam: shared Rust Paddle via ONNX Runtime `ort` (Stages 5B desktop / 5D Android), official Google ML Kit v2 on Android (Stage 5E), and MPL-2.0 ScreenAI via `arrow-poppa/screenai_ocr` (Stage 5F).
 - **AI subtitles (Planned — Stage 6):** Add HLS audio chunk extraction job endpoints (`POST/GET/DELETE /api/audio/transcribe-jobs`) in `crates/audio-server` (no API keys sent to the server) plus a WebUI `WebUI/src/Manatan/transcription/` queue with IndexedDB caching and `source: 'ai'` subtitle track injection in `AnimeVideoPlayer`.
