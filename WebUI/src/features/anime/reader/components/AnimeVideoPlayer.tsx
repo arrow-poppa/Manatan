@@ -66,6 +66,7 @@ import { HotkeyScope } from '@/features/hotkeys/Hotkeys.types.ts';
 import { useOCR } from '@/Manatan/context/OCRContext.tsx';
 import ManatanLogo from '@/Manatan/assets/manatan_logo.png';
 import { cleanPunctuation, lookupYomitan } from '@/Manatan/utils/api.ts';
+import { isNoSpaceLanguage } from '@/Manatan/utils/language';
 import { prepareLookupRequest } from '@/Manatan/utils/wordBoundary';
 import { buildSentenceFuriganaFromLookup } from '@/Manatan/utils/japaneseFurigana';
 import { mapSentenceFieldValue, needsSentenceFuriganaMapping } from '@/Manatan/utils/sentenceField';
@@ -3122,7 +3123,7 @@ export const AnimeVideoPlayer = ({
     };
 
     const handleDictionaryWordClick = useCallback(async (text: string, position: number) => {
-        const rawText = cleanPunctuation(text, true, settings.yomitanLanguage);
+        const rawText = isNoSpaceLanguage(settings.yomitanLanguage) ? cleanPunctuation(text, true) : text;
         const prepared = prepareLookupRequest({
             text: rawText,
             tapOffset: position,

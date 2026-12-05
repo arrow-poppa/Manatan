@@ -973,11 +973,8 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .expect("time")
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!(
-            "manatan_lookup_test_{}_{}",
-            std::process::id(),
-            nanos
-        ));
+        let pid = std::process::id();
+        let dir = std::env::temp_dir().join(format!("manatan_lookup_test_{pid}_{nanos}"));
         let state = AppState::new(dir.clone());
         let dict_id = DictionaryId(1);
         {
