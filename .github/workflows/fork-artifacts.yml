@@ -78,6 +78,10 @@ jobs:
         run: |
           make download_natives
           make download_jar
+          source runtime-assets.env
+          jar=bin/manatan/resources/Suwayomi-Server.jar
+          stat --printf='%n %s bytes\n' "$jar"
+          echo "$RUNTIME_JAR_SHA256  $jar" | sha256sum --check --strict
 
       - name: Download WebUI Assets
         uses: actions/download-artifact@v4
@@ -112,8 +116,6 @@ jobs:
     name: Build Manatan Fork APKs (arm64-v8a)
     needs: build_webui
     runs-on: ubuntu-latest
-    env:
-      MISSING_RUNTIME_ASSETS_OK: 'true'
     steps:
       - uses: actions/checkout@v4
 
@@ -145,13 +147,14 @@ jobs:
 
       - name: Fetch and verify Android runtime assets
         run: |
-          if [[ "${MISSING_RUNTIME_ASSETS_OK:-}" == true ]]; then
-            echo "::warning::Skipping the unavailable Suwayomi JAR and Android JRE. These APKs cannot run the server."
-          else
-            make download_android_jar download_android_jre
-            cd bin/manatan_android/assets
-            sha256sum --check --strict "$GITHUB_WORKSPACE/android/runtime-assets.sha256"
-          fi
+          make download_android_jar download_android_jre
+          source runtime-assets.env
+          echo "$RUNTIME_JAR_SHA256  bin/manatan_android/assets/Suwayomi-Server.jar" | sha256sum --check --strict
+          ls -l bin/manatan_android/assets/Suwayomi-Server.jar bin/manatan_android/assets/jre.tar.gz
+          tar -tzf bin/manatan_android/assets/jre.tar.gz > "$RUNNER_TEMP/jre-list"
+          grep -Eqx '(\./)?lib/libjli\.so' "$RUNNER_TEMP/jre-list"
+          grep -Eqx '(\./)?lib/server/libjvm\.so' "$RUNNER_TEMP/jre-list"
+          echo "JRE layout OK: lib/libjli.so and lib/server/libjvm.so present"
 
       - name: Assemble both release flavors
         working-directory: android
@@ -168,7 +171,7 @@ jobs:
       - name: Upload signed APKs
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.MISSING_RUNTIME_ASSETS_OK == 'true' && 'manatan-fork-android-UNUSABLE-no-runtime' || 'manatan-fork-android' }}
+          name: manatan-fork-android
           path: |
             output/Manatan-Fork-NativeWebview-arm64.apk
             output/Manatan-Fork-Browser-arm64.apk

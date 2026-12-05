@@ -1,5 +1,15 @@
 SHELL := /bin/bash
 
+# Pinned runtime asset URLs and SHA-256 digests (shared with CI scripts).
+include runtime-assets.env
+RUNTIME_JAR_URL := $(RUNTIME_ASSETS_BASE_URL)/$(RUNTIME_JAR_NAME)
+RUNTIME_JRE_URL := $(RUNTIME_ASSETS_BASE_URL)/$(RUNTIME_JRE_NAME)
+
+# $(call fetch_verified,<dest>,<url>,<sha256>): download, verify, and delete the file on any failure.
+fetch_verified = curl --fail --location --retry 3 --output "$(1)" "$(2)" \
+	&& echo "$(3)  $(1)" | sha256sum --check --strict \
+	|| { rm -f "$(1)"; echo "Download or SHA-256 verification failed for $(2)" >&2; exit 1; }
+
 UNAME_S := $(shell uname -s)
 UNAME_M := $(shell uname -m)
 JOGAMP_TARGET := unknown
@@ -252,20 +262,32 @@ bin/manatan_android/assets/natives.tar:
 .PHONY: download_android_natives
 download_android_natives: bin/manatan_android/assets/natives.tar
 
-# 2. Android JAR
+# 2. Android JAR (pinned fork release asset, verified)
 bin/manatan_android/assets/Suwayomi-Server.jar:
 	@echo "Downloading Android Suwayomi Server JAR..."
 	mkdir -p bin/manatan_android/assets
-	curl --fail --location --retry 3 "https://github.com/KolbyML/Suwayomi-Server/releases/download/v1.0.23/Suwayomi-Server-v2.1.2071.jar" -o bin/manatan_android/assets/Suwayomi-Server.jar
+	$(call fetch_verified,$@,$(RUNTIME_JAR_URL),$(RUNTIME_JAR_SHA256))
 
 .PHONY: download_android_jar
 download_android_jar: bin/manatan_android/assets/Suwayomi-Server.jar
+	@echo "$(RUNTIME_JAR_SHA256)  $<" | sha256sum --check --strict
 
-# 3. Android JRE
+# 3. Android JRE: download the pinned .tar.xz, verify it, then repack it deterministically as gzip
+# (the app unpacks assets/jre.tar.gz) keeping the same root-relative entry paths.
 bin/manatan_android/assets/jre.tar.gz:
 	@echo "Downloading Android JRE..."
 	mkdir -p bin/manatan_android/assets
-	curl --fail --location --retry 3 "https://github.com/KolbyML/java_assets/releases/download/1/android_jre_21.tar.gz" -o bin/manatan_android/assets/jre.tar.gz
+	set -euo pipefail; \
+	work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
+	$(call fetch_verified,$$work/jre.tar.xz,$(RUNTIME_JRE_URL),$(RUNTIME_JRE_SHA256)); \
+	mkdir "$$work/root"; \
+	tar -xJpf "$$work/jre.tar.xz" -C "$$work/root" --no-same-owner; \
+	test -e "$$work/root/lib/libjli.so"; \
+	test -e "$$work/root/lib/server/libjvm.so"; \
+	tar --format=gnu --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner -C "$$work/root" -cf - . \
+		| gzip -n -9 > "$$work/jre.tar.gz"; \
+	mv "$$work/jre.tar.gz" $@; \
+	echo "Repacked JRE:"; sha256sum $@
 
 .PHONY: download_android_jre
 download_android_jre: bin/manatan_android/assets/jre.tar.gz
@@ -386,10 +408,11 @@ bundle_jre: bin/manatan/resources/jre_bundle.zip
 bin/manatan/resources/Suwayomi-Server.jar:
 	@echo "Downloading Suwayomi Server JAR..."
 	mkdir -p bin/manatan/resources
-	curl -L "https://github.com/KolbyML/Suwayomi-Server/releases/download/v1.0.23/Suwayomi-Server-v2.1.2071.jar" -o $@
+	$(call fetch_verified,$@,$(RUNTIME_JAR_URL),$(RUNTIME_JAR_SHA256))
 
 .PHONY: download_jar
 download_jar: bin/manatan/resources/Suwayomi-Server.jar
+	@echo "$(RUNTIME_JAR_SHA256)  $<" | sha256sum --check --strict
 
 SUWAYOMI_SERVER_DIR := ../Suwayomi-Server
 SUWAYOMI_SERVER_BUILD_DIR := $(SUWAYOMI_SERVER_DIR)/server/build
@@ -445,7 +468,7 @@ bin/manatan_ios/Manatan/jar/suwayomi-server.jar:
 	@echo "Downloading iOS Suwayomi Server JAR..."
 	mkdir -p bin/manatan_ios/Manatan/jar
 	rm -f bin/manatan_ios/Manatan/jar/suwayomi-server.jar
-	curl -L "https://github.com/KolbyML/Suwayomi-Server/releases/download/v1.0.23/Suwayomi-Server-v2.1.2071.jar" -o $@
+	$(call fetch_verified,$@,$(RUNTIME_JAR_URL),$(RUNTIME_JAR_SHA256))
 
 .PHONY: download_ios_jar
 download_ios_jar: bin/manatan_ios/Manatan/jar/suwayomi-server.jar

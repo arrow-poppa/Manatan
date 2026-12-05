@@ -11,6 +11,7 @@ Start here when working on `arrow-poppa/Manatan`. This fork is built on the froz
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Current codebase layout, runtime topology, implemented flows with file/line references, and planned extension points. |
 | [DECISIONS.md](DECISIONS.md) | Architecture Decision Records (ADRs) with dates, rationale, and rejected alternatives. |
 | [CI.md](CI.md) | GitHub Actions workflows, tsc/ESLint baseline gates, legacy test runner, artifacts, and toolchain pinning. |
+| [THIRD_PARTY_RUNTIME.md](THIRD_PARTY_RUNTIME.md) | Provenance, licenses and pins of the re-hosted Suwayomi JAR and Android JRE. |
 | [NOTICE](../../NOTICE) | MIT license attribution, author relicensing statement, and external binary/model licensing notes. |
 
 ## Upstream Docs

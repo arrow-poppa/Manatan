@@ -19,11 +19,9 @@ All builds, type-checks, lints, tests, and desktop/Android artifacts run in GitH
 
 ## Android phone builds
 
-The `android` job uses JDK 17, Gradle 8.14.8, AGP 8.13.2, SDK 35, build-tools 35.0.0, NDK 26.1.10909125 and cargo-ndk 4.1.2. Gradle invokes Cargo at NDK API 30 for each release flavor. Both use the shared WebUI artifact. The Android Makefile targets prepare the icon, Suwayomi JAR, Android JRE and WebUI tar. The original JAR and JRE URLs returned HTTP 404 on 2026-12-05.
+The `android` job uses JDK 17, Gradle 8.14.8, AGP 8.13.2, SDK 35, build-tools 35.0.0, NDK 26.1.10909125 and cargo-ndk 4.1.2. Gradle invokes Cargo at NDK API 30 for each release flavor. Both use the shared WebUI artifact. The Android Makefile targets prepare the icon, Suwayomi JAR, Android JRE and WebUI tar. The original upstream JAR and JRE URLs returned HTTP 404 on 2026-12-05, so the runtime assets now come from the fork prerelease `runtime-assets-v1` (see [Runtime assets](#runtime-assets)). The job fails if a download, a SHA-256 check, the JRE layout check or an APK audit fails, and uploads **manatan-fork-android** (two signed APKs and `SHA256SUMS`, retained 14 days).
 
-The job temporarily sets `MISSING_RUNTIME_ASSETS_OK: 'true'`. CI skips both runtime downloads, emits warnings and uploads **manatan-fork-android-UNUSABLE-no-runtime**. These signed APKs support installation and packaging checks. The missing runtime prevents starting the embedded server and testing Stage 3 lookup. When replacement sources are available, update the Android Makefile URLs, replace both TODOs in [runtime-assets.sha256](../../android/runtime-assets.sha256) with verified digests and remove the flag or set it to `'false'`. CI then requires both downloads, matching hashes and both APK entries before uploading **manatan-fork-android**.
-
-Both APKs use `com.mangatan.app.fork` and the workflow run number as the version code. Each new run increments it, so a later CI build signed with the same key installs in place with `adb install -r`. CI signs using v1 and v2 or higher, verifies the signature, package, labels, ABI and launcher, and audits the DEX, library and assets. The default signing identity is the committed **public, test-only** `android/fork-debug.keystore` (alias `androiddebugkey`, passwords `android`). Anyone can sign with it. CI uses a private key when all four secrets are configured: `ANDROID_SIGNING_KEY` (base64 keystore), `ANDROID_KEY_STORE_PASSWORD`, `ANDROID_KEY_PASSWORD` and `ANDROID_KEY_ALIAS`. Switching keys requires uninstalling the existing fork, which can remove app data.
+Both APKs use `com.mangatan.app.fork` and the workflow run number as the version code. Each new run increments it, so a later CI build signed with the same key installs in place with `adb install -r`. CI signs using v1 and v2 or higher, verifies the signature, package, labels, ABI and launcher, and audits the DEX, library and assets. The audit also requires `assets/Suwayomi-Server.jar` to match the pinned SHA-256 and `assets/jre.tar.gz` to contain `lib/libjli.so` and `lib/server/libjvm.so`. The default signing identity is the committed **public, test-only** `android/fork-debug.keystore` (alias `androiddebugkey`, passwords `android`). Anyone can sign with it. CI uses a private key when all four secrets are configured: `ANDROID_SIGNING_KEY` (base64 keystore), `ANDROID_KEY_STORE_PASSWORD`, `ANDROID_KEY_PASSWORD` and `ANDROID_KEY_ALIAS`. Switching keys requires uninstalling the existing fork, which can remove app data.
 
 Download and extract the Android artifact from a successful Fork Artifacts run within 14 days. In the extracted directory run:
 
@@ -32,7 +30,24 @@ sha256sum -c SHA256SUMS
 adb install -r Manatan-Fork-NativeWebview-arm64.apk
 ```
 
-With a full runtime, launch **Manatan Fork**. NativeWebview opens the embedded reader. To try the external browser flavor, install `Manatan-Fork-Browser-arm64.apk` the same way. The flavors replace each other and can be installed alongside the official app. Stop the official app before testing because both use the same loopback ports and legacy shared storage locations. For a Stage 3 smoke check, import a spaced-language dictionary, select that language and tap the middle of a known word in the reader with scan resolution set to Auto. Check that the lookup starts at the beginning of the word.
+Launch **Manatan Fork**. NativeWebview opens the embedded reader. To try the external browser flavor, install `Manatan-Fork-Browser-arm64.apk` the same way. The flavors replace each other and can be installed alongside the official app. Stop the official app before testing because both use the same loopback ports and legacy shared storage locations. For a Stage 3 smoke check, import a spaced-language dictionary, select that language and tap the middle of a known word in the reader with scan resolution set to Auto. Check that the lookup starts at the beginning of the word.
+
+## Runtime assets
+
+The Suwayomi server JAR and the Android JRE are third-party build inputs hosted, unmodified, in the public prerelease [`runtime-assets-v1`](https://github.com/arrow-poppa/Manatan/releases/tag/runtime-assets-v1) (provenance and licenses: [THIRD_PARTY_RUNTIME.md](THIRD_PARTY_RUNTIME.md); rationale: [ADR-14](DECISIONS.md#adr-14-re-host-verified-runtime-assets-in-a-fork-prerelease)). The release is immutable; never edit it.
+
+[runtime-assets.env](../../runtime-assets.env) is the single source of truth: the release base URL, both file names and both SHA-256 values. The Makefile `include`s it, and [sign-verify-android.sh](../../.github/scripts/sign-verify-android.sh) and `fork-artifacts.yml` `source` it, so a hash is never duplicated.
+
+| Make target | Result |
+|---|---|
+| `download_jar` | `bin/manatan/resources/Suwayomi-Server.jar` for the desktop build (also re-checks the hash when the file already exists). |
+| `download_android_jar` | `bin/manatan_android/assets/Suwayomi-Server.jar`. |
+| `download_android_jre` | Downloads `jre21-android-arm64.tar.xz`, verifies it, and repacks it deterministically (`tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner | gzip -n -9`) as `bin/manatan_android/assets/jre.tar.gz` with the same root-relative paths. The repacked SHA-256 is printed in the log. |
+| `download_ios_jar` | `bin/manatan_ios/Manatan/jar/suwayomi-server.jar` from the same pinned JAR (not built or tested in the fork CI). |
+
+Every download uses `curl --fail --location --retry 3` followed by `sha256sum --check --strict`; a failed download or mismatch deletes the file and fails the target. CI never executes the JAR or the JRE.
+
+**Rotating a pin:** publish the new files in a new, immutable release (for example `runtime-assets-v2`), verify them out of band, update the four values in `runtime-assets.env`, and update [THIRD_PARTY_RUNTIME.md](THIRD_PARTY_RUNTIME.md) in the same commit. Do not replace assets inside an existing release.
 
 ## WebUI TypeScript & ESLint Baseline Gates
 

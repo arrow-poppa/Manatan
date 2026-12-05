@@ -14,6 +14,9 @@ else
     export ANDROID_KEY_STORE_PASSWORD=android ANDROID_KEY_PASSWORD=android ANDROID_KEY_ALIAS=androiddebugkey
 fi
 
+# Pinned runtime asset digests (single source of truth shared with the Makefile).
+source runtime-assets.env
+
 mkdir -p output
 for flavor in nativeWebview browser; do
     src="android/app/build/outputs/apk/$flavor/release/app-$flavor-release-unsigned.apk"
@@ -37,14 +40,15 @@ for flavor in nativeWebview browser; do
         grep -Fxq "$entry" "$RUNNER_TEMP/entries" || { echo "::error::Missing $entry in $apk"; exit 1; }
     done
     for entry in assets/Suwayomi-Server.jar assets/jre.tar.gz; do
-        if ! grep -Fxq "$entry" "$RUNNER_TEMP/entries"; then
-            if [[ "${MISSING_RUNTIME_ASSETS_OK:-}" == true ]]; then
-                echo "::warning::Missing $entry in $apk"
-            else
-                echo "::error::Missing $entry in $apk"
-                exit 1
-            fi
-        fi
+        grep -Fxq "$entry" "$RUNNER_TEMP/entries" || { echo "::error::Missing $entry in $apk"; exit 1; }
+    done
+    jar_sha=$(unzip -p "$apk" assets/Suwayomi-Server.jar | sha256sum | cut -d' ' -f1)
+    echo "assets/Suwayomi-Server.jar sha256 $jar_sha (pinned $RUNTIME_JAR_SHA256)"
+    [[ "$jar_sha" == "$RUNTIME_JAR_SHA256" ]] || { echo "::error::Suwayomi jar in $apk does not match the pinned SHA-256"; exit 1; }
+    unzip -p "$apk" assets/jre.tar.gz | tar -tzf - > "$RUNNER_TEMP/jre-entries"
+    for lib in lib/libjli.so lib/server/libjvm.so; do
+        grep -Eqx "(\./)?$lib" "$RUNNER_TEMP/jre-entries" || { echo "::error::Missing $lib in assets/jre.tar.gz of $apk"; exit 1; }
+        echo "assets/jre.tar.gz contains $lib"
     done
     stat --printf='%n %s bytes\n' "$apk"
 done
