@@ -48,6 +48,7 @@ Short record of fork-level product, architecture, and workflow decisions.
 - **Rejected alternatives:** Storing BYOK keys in `manatan_settings_v1` / profile metadata or proxying LLM/ASR requests through the Rust server.
 
 ### ADR-07: Shared Paddle Local OCR via ONNX Runtime (`ort`) on Desktop and Android
+- **Status:** Superseded by ADR-12 (2026-12-05) for Android Paddle; desktop Paddle on `ort` still stands.
 - **Date:** 2026-12-02
 - **Decision:** Implement one Rust `PaddleEngine` using `ort` (`load-dynamic`) shared by both desktop (Stage 5B) and Android (Stage 5D), loading official MIT-licensed ONNX Runtime binaries (`microsoft/onnxruntime`, packaged in Android Gradle `jniLibs` and downloaded pinned/hashed on desktop) and Apache-2.0 PaddlePaddle ONNX models from pinned Hugging Face revisions.
 - **Rationale:** Eliminates duplicate OCR pipelines and JNI OCR glue, matches the v6 survey finding (`libonnxruntime.so` + pinned HF ONNX models), and removes reliance on unlicensed prebuilt NCNN `.so` files.
@@ -58,6 +59,7 @@ Short record of fork-level product, architecture, and workflow decisions.
 - **Decision:** Support official Google ML Kit Text Recognition v2 on Android (Stage 5E) covering all five scripts (Latin, Chinese, Devanagari, Japanese, Korean), defaulting to the thin Play Services artifacts with on-demand `ModuleInstallClient`.
 - **Rationale:** Uses an official, documented Android SDK with small APK footprint; devices without Google Play Services are covered by the shared Rust Paddle ONNX engine (Stage 5D).
 - **Rejected alternatives:** Bundling all five ML Kit models unconditionally in the APK, or relying on unofficial OCR wrappers.
+- **Update (2026-12-05):** On Android, ML Kit runs in a separate `:ocr` process that is stopped on engine switch/idle, because on-device benches measured 73–88 MB that `TextRecognizer.close()` never returns in-process.
 
 ### ADR-09: ScreenAI via MPL-2.0 `arrow-poppa/screenai_ocr` and Direct Per-Device CIPD Downloads
 - **Date:** 2026-12-02
@@ -76,3 +78,15 @@ Short record of fork-level product, architecture, and workflow decisions.
 - **Decision:** Replace `kolbyml/cargo-apk2` with a standard Android Gradle app module plus `cargo-ndk` compiling `libmanatan_android.so` (Stage 5C), using side-by-side `applicationId` `com.mangatan.app.fork` ("Manatan Fork") and CI signing (fork keystore secrets with debug-key fallback).
 - **Rationale:** `kolbyml/cargo-apk2` returns 404, upstream `mzdk100/cargo-apk2` is incompatible with `bin/manatan_android/Cargo.toml`, and Gradle is required to cleanly package Android `jniLibs` (`libonnxruntime.so`) and official ML Kit dependencies while preserving `NativeActivity`, `WebviewActivity`, `MangatanService`, `AnkiBridge`, and both product flavors.
 - **Rejected alternatives:** Forking and patching `mzdk100/cargo-apk2` or dropping Android builds.
+
+### ADR-12: Paddle on NCNN for Android; ONNX Runtime for IndraOCR and Desktop Paddle; One Shared Runtime per Family
+- **Date:** 2026-12-05
+- **Decision:** On Android, Paddle OCR runs on Tencent NCNN (official `ncnn-20260526-android`, BSD-3, pinned and hashed) with the owner's FP16 model conversions (`arrow-poppa/chimahon` release `ocr-models-v1`, Apache-2.0 derivatives). IndraOCR (both platforms) and desktop Paddle run on ONNX Runtime (`ort`). One Rust Paddle pipeline (pre/post-processing) sits behind an inference-backend trait (`OrtBackend` on desktop, `NcnnBackend` on Android). Each runtime family is shared process-wide: one ORT environment for all ONNX models; one NCNN runtime (thread pool, one locked blob allocator, per-thread workspace allocators, one `Net` per model file) for all NCNN models. Only one local OCR engine is resident at a time: switching engine unloads the previous engine's sessions/nets and returns memory to the OS (`mallopt(M_PURGE)` on Android) before the new engine loads.
+- **Rationale:** A fair on-device A/B (`arrow-poppa/screenai_ocr` bench v4.2, Redmi Note 11S / Helio G96, 10 European pages, identical pre/post-processing, interleaved reversed rounds) measured NCNN at 1141 ms vs ORT at 1993 ms per page (~1.75×; inference only 677 vs 1283 ms), with identical text within each runtime and CER within ~0.04 pp. IndraOCR ships only ONNX weights. Closing NCNN without a purge left ~273 MB resident; close + purge returned every engine to the baseline.
+- **Rejected alternatives:** ORT for Paddle on Android (ADR-07; ~1.75× slower on device); Chimahon's unlicensed `paddle_runtime.zip` / `libpaddle_ocr.so`; the ORT XNNPACK EP (associated with a native ORT crash in bench v4); explicit CPU pinning (slower on device).
+
+### ADR-13: IndraOCR as an Optional Local Engine with User-Accepted RAIL-M Weights
+- **Date:** 2026-12-05
+- **Decision:** Add IndraOCR (Stage 5G) on desktop and Android by porting the owner's Lookitan `indra.rs` (LineNet detector + "base" recognizer for Latin, Cyrillic and Greek) on the shared ORT environment. Each device downloads the weights (`datalab-to/indra-ocr` @ `bd02167fdf2005a19962cc15188f8496a2c87d3b`) directly, only after the user accepts the modified AI Pubs Open RAIL-M license in the UI; the fork never re-hosts or bundles them.
+- **Rationale:** Best Latin accuracy among the open engines in the on-device bench (line-matched CER 0.3–1.6%), one small recognizer for all three European scripts, and owner-authored source.
+- **Rejected alternatives:** Re-hosting the weights in fork releases; bundling them in the APK.

@@ -10,14 +10,15 @@ Canonical L2 integration state for the `arrow-poppa/Manatan` fork (built on the 
 | 0 | Fork foundation (CI baseline, Vitest, bug fixes, Linux x64 artifact, docs) | `feat/fork-foundation` | `master` (`f015092`) | Done (branch `feat/fork-foundation`, CI green) | Green |
 | 1 | Remove membership / Ko-fi nags | `feat/remove-membership-nags` | Stage 0 | Done (branch `feat/remove-membership-nags`, CI green) | Green |
 | 2 | Per-language settings profiles & device-local secret store ([ADR-05 known limitations](DECISIONS.md#adr-05-multi-key-profile-data-shape-manatan_profiles_v1--per-profile-keys--mirror)) | `feat/settings-profiles` | Stage 0 | Done (branch `feat/settings-profiles`, CI green) | Green |
-| 3 | Multilingual word-boundary lookup parser (WebUI + Rust) | `feat/word-boundary-lookup` | Stage 2 | Pending | — |
+| 3 | Multilingual word-boundary lookup parser (WebUI + Rust) | `feat/word-boundary-lookup` | Stage 2 | In progress | — |
 | 4 | BYOK AI explanation in dictionary popup | `feat/ai-explanation` | Stage 3 | Pending | — |
 | 5A | OCR engine seam & verified model downloader | `feat/ocr-engine-seam` | Stage 3 | Pending | — |
 | 5B | Desktop local OCR: shared Paddle engine via ONNX Runtime (`ort`) | `feat/ocr-paddle-desktop` | Stage 5A | Pending | — |
 | 5C | Android Gradle + `cargo-ndk` packaging (side-by-side fork APK) | `feat/android-gradle` | Stage 0 | Pending | — |
-| 5D | Android local OCR: same Rust Paddle/ONNX engine as 5B, official `libonnxruntime.so` (MIT) packaged via Gradle | `feat/ocr-paddle-android` | Stage 5A + 5B + 5C | Pending | — |
+| 5D | Android local OCR: shared Rust Paddle pipeline on NCNN (official ncnn 20260526, BSD-3; owner's ocr-models-v1 FP16 models) + official libonnxruntime.so (MIT) for IndraOCR ([ADR-12](DECISIONS.md)) | `feat/ocr-paddle-android` | Stage 5A + 5B + 5C | Pending | — |
 | 5E | Android local OCR: official Google ML Kit v2 (all 5 scripts) | `feat/ocr-mlkit-android` | Stage 5C | Pending | — |
-| 5F | Local OCR via ScreenAI reimplementation (`arrow-poppa/screenai_ocr`, MPL-2.0) with per-language CIPD downloads | `feat/ocr-screenai` | Stage 5A | Spike in progress | — |
+| 5F | Local OCR via ScreenAI reimplementation (`arrow-poppa/screenai_ocr`, MPL-2.0) with per-language CIPD downloads | `feat/ocr-screenai` | Stage 5A | Spike done 2026-12-05: GO (primary European engine) | — |
+| 5G | IndraOCR (port of the owner's Lookitan engine) on shared ORT, desktop + Android; user-accepted RAIL-M weights ([ADR-13](DECISIONS.md)) | `feat/ocr-indra` | Stage 5B (Android part after 5D) | Pending | — |
 | 6 | BYOK AI subtitles (HLS extraction + DeepInfra / Groq / OpenRouter / Custom) | `feat/ai-subtitles` | Stage 4 | Pending | — |
 
 ## Recorded Risks & Licensing Notes
