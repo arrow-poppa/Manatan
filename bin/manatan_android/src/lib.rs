@@ -1809,14 +1809,14 @@ fn install_webui(app: &AndroidApp, target_dir: &Path) -> std::io::Result<()> {
 }
 
 fn install_jre(app: &AndroidApp, target_dir: &Path) -> std::io::Result<()> {
-    let filename = CString::new("jre.tar.gz").unwrap();
+    let filename = CString::new("jre.tgz").unwrap();
 
     let asset = app
         .asset_manager()
         .open(&filename)
         .ok_or(std::io::Error::new(
             std::io::ErrorKind::NotFound,
-            "jre.tar.gz missing",
+            "jre.tgz missing",
         ))?;
 
     let decoder = GzDecoder::new(BufReader::new(asset));

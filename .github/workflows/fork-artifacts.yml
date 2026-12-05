@@ -150,8 +150,8 @@ jobs:
           make download_android_jar download_android_jre
           source runtime-assets.env
           echo "$RUNTIME_JAR_SHA256  bin/manatan_android/assets/Suwayomi-Server.jar" | sha256sum --check --strict
-          ls -l bin/manatan_android/assets/Suwayomi-Server.jar bin/manatan_android/assets/jre.tar.gz
-          tar -tzf bin/manatan_android/assets/jre.tar.gz > "$RUNNER_TEMP/jre-list"
+          ls -l bin/manatan_android/assets/Suwayomi-Server.jar bin/manatan_android/assets/jre.tgz
+          tar -tzf bin/manatan_android/assets/jre.tgz > "$RUNNER_TEMP/jre-list"
           grep -Eqx '(\./)?lib/libjli\.so' "$RUNNER_TEMP/jre-list"
           grep -Eqx '(\./)?lib/server/libjvm\.so' "$RUNNER_TEMP/jre-list"
           echo "JRE layout OK: lib/libjli.so and lib/server/libjvm.so present"

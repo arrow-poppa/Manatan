@@ -20,6 +20,9 @@ android {
     // Sideloaded builds retain target 29 for legacy external storage.
     lint { disable 'ExpiredTargetSdkVersion' }
 
+    // jre.tgz is already gzip-compressed: store it as is instead of deflating it again.
+    androidResources { noCompress 'tgz' }
+
     flavorDimensions += 'frontend'
     productFlavors {
         nativeWebview { dimension 'frontend' }

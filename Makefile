@@ -273,8 +273,9 @@ download_android_jar: bin/manatan_android/assets/Suwayomi-Server.jar
 	@echo "$(RUNTIME_JAR_SHA256)  $<" | sha256sum --check --strict
 
 # 3. Android JRE: download the pinned .tar.xz, verify it, then repack it deterministically as gzip
-# (the app unpacks assets/jre.tar.gz) keeping the same root-relative entry paths.
-bin/manatan_android/assets/jre.tar.gz:
+# keeping the same root-relative entry paths. The asset is named jre.tgz, not jre.tar.gz, because the
+# Android Gradle Plugin gunzips every asset ending in .gz and drops the suffix; .tgz is packaged as is.
+bin/manatan_android/assets/jre.tgz:
 	@echo "Downloading Android JRE..."
 	mkdir -p bin/manatan_android/assets
 	set -euo pipefail; \
@@ -285,12 +286,12 @@ bin/manatan_android/assets/jre.tar.gz:
 	test -e "$$work/root/lib/libjli.so"; \
 	test -e "$$work/root/lib/server/libjvm.so"; \
 	tar --format=gnu --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner -C "$$work/root" -cf - . \
-		| gzip -n -9 > "$$work/jre.tar.gz"; \
-	mv "$$work/jre.tar.gz" $@; \
+		| gzip -n -9 > "$$work/jre.tgz"; \
+	mv "$$work/jre.tgz" $@; \
 	echo "Repacked JRE:"; sha256sum $@
 
 .PHONY: download_android_jre
-download_android_jre: bin/manatan_android/assets/jre.tar.gz
+download_android_jre: bin/manatan_android/assets/jre.tgz
 
 # -----------------------------------
 

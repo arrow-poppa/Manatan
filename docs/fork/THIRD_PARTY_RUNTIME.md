@@ -20,7 +20,7 @@ Two third-party binaries are build inputs for the fork's desktop and Android pac
 - **What it is:** OpenJDK 21.0.1 runtime for Android arm64 (bionic, NDK r27d, API 21). The archive root is `./` with `bin/ conf/ lib/ release`, including `lib/libjli.so` and `lib/server/libjvm.so`.
 - **Provenance:** <https://github.com/AngelAuraMC/angelauramc-openjdk-build/releases/tag/download_jre21> (asset `jre21-android-arm64.tar.xz`, unmodified; its digest matches the one GitHub reports).
 - **License:** GNU General Public License v2 with the Classpath Exception (OpenJDK). Source: <https://github.com/openjdk/jdk21u>. Build scripts: <https://github.com/AngelAuraMC/angelauramc-openjdk-build> (fork of <https://github.com/PojavLauncherTeam/android-openjdk-build-multiarch>).
-- **Used by:** `download_android_jre`, which verifies the archive and repacks it from xz to `bin/manatan_android/assets/jre.tar.gz` (gzip, same entry paths, deterministic ordering and metadata) because the Android app unpacks that file name and format. The repacked file is a build output and is not committed.
+- **Used by:** `download_android_jre`, which verifies the archive and repacks it from xz to `bin/manatan_android/assets/jre.tgz` (gzip, same entry paths, deterministic ordering and metadata) because the Android app unpacks that file name and format (the Android Gradle Plugin gunzips assets ending in `.gz`, so `.tgz` is used). The repacked file is a build output and is not committed.
 
 ## Notes
 

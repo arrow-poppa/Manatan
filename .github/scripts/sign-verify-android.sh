@@ -39,16 +39,19 @@ for flavor in nativeWebview browser; do
     for entry in lib/arm64-v8a/libmanatan_android.so classes.dex assets/webui.tar; do
         grep -Fxq "$entry" "$RUNNER_TEMP/entries" || { echo "::error::Missing $entry in $apk"; exit 1; }
     done
-    for entry in assets/Suwayomi-Server.jar assets/jre.tar.gz; do
+    for entry in assets/Suwayomi-Server.jar assets/jre.tgz; do
         grep -Fxq "$entry" "$RUNNER_TEMP/entries" || { echo "::error::Missing $entry in $apk"; exit 1; }
     done
     jar_sha=$(unzip -p "$apk" assets/Suwayomi-Server.jar | sha256sum | cut -d' ' -f1)
     echo "assets/Suwayomi-Server.jar sha256 $jar_sha (pinned $RUNTIME_JAR_SHA256)"
     [[ "$jar_sha" == "$RUNTIME_JAR_SHA256" ]] || { echo "::error::Suwayomi jar in $apk does not match the pinned SHA-256"; exit 1; }
-    unzip -p "$apk" assets/jre.tar.gz | tar -tzf - > "$RUNNER_TEMP/jre-entries"
+    for stale in assets/jre.tar assets/jre.tar.gz; do
+        ! grep -Fxq "$stale" "$RUNNER_TEMP/entries" || { echo "::error::Unexpected $stale in $apk (AGP gunzipped the JRE asset)"; exit 1; }
+    done
+    unzip -p "$apk" assets/jre.tgz | tar -tzf - > "$RUNNER_TEMP/jre-entries"
     for lib in lib/libjli.so lib/server/libjvm.so; do
-        grep -Eqx "(\./)?$lib" "$RUNNER_TEMP/jre-entries" || { echo "::error::Missing $lib in assets/jre.tar.gz of $apk"; exit 1; }
-        echo "assets/jre.tar.gz contains $lib"
+        grep -Eqx "(\./)?$lib" "$RUNNER_TEMP/jre-entries" || { echo "::error::Missing $lib in assets/jre.tgz of $apk"; exit 1; }
+        echo "assets/jre.tgz contains $lib"
     done
     stat --printf='%n %s bytes\n' "$apk"
 done
