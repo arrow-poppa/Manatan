@@ -1048,7 +1048,7 @@ mod tests {
     #[test]
     fn word_mode_never_matches_mid_word_for_spaced_languages() {
         let (state, dir) =
-            make_test_state(&[("pal", "friend"), ("palav", "prefix"), ("test", "exam")]);
+            make_test_state(&[("pal", "friend"), ("palav", "prefix"), ("car", "vehicle")]);
         let service = LookupService::new();
 
         let pt_results = service.search_with_resolution(
@@ -1062,7 +1062,7 @@ mod tests {
 
         let en_results = service.search_with_resolution(
             &state,
-            "testing",
+            "carpet",
             0,
             DeinflectLanguage::English,
             LookupResolution::Word,
@@ -1105,7 +1105,7 @@ mod tests {
 
     #[test]
     fn character_mode_preserves_existing_prefix_scan() {
-        let (state, dir) = make_test_state(&[("日本語", "Japanese"), ("test", "exam")]);
+        let (state, dir) = make_test_state(&[("日本語", "Japanese"), ("car", "vehicle")]);
         let service = LookupService::new();
 
         let jp_results = service.search_with_resolution(
@@ -1120,13 +1120,13 @@ mod tests {
 
         let en_char_results = service.search_with_resolution(
             &state,
-            "testing",
+            "carpet",
             0,
             DeinflectLanguage::English,
             LookupResolution::Character,
         );
         assert!(!en_char_results.is_empty());
-        assert_eq!(en_char_results[0].0.span_chars.end, 4);
+        assert_eq!(en_char_results[0].0.span_chars.end, 3);
 
         let _ = std::fs::remove_dir_all(dir);
     }
