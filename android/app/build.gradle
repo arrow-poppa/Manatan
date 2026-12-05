@@ -17,6 +17,9 @@ android {
         ndk { abiFilters 'arm64-v8a' }
     }
 
+    // Sideloaded builds retain target 29 for legacy external storage.
+    lint { disable 'ExpiredTargetSdkVersion' }
+
     flavorDimensions += 'frontend'
     productFlavors {
         nativeWebview { dimension 'frontend' }

@@ -26,6 +26,7 @@ for flavor in nativeWebview browser; do
     grep -Fxq 'Verified using v2 scheme (APK Signature Scheme v2): true' "$RUNNER_TEMP/signature"
 
     "$build_tools/aapt2" dump badging "$apk" > "$RUNNER_TEMP/badging"
+    grep -E '^(package:|application-label:|launchable-activity:|native-code:)' "$RUNNER_TEMP/badging"
     grep -Eq "^package: name='com\.mangatan\.app\.fork' versionCode='$GITHUB_RUN_NUMBER' " "$RUNNER_TEMP/badging"
     grep -Fxq "application-label:'Manatan Fork'" "$RUNNER_TEMP/badging"
     grep -Eq "^launchable-activity: name='com\.mangatan\.app\.MangatanActivity'[[:space:]]+label='Manatan Fork'" "$RUNNER_TEMP/badging"
