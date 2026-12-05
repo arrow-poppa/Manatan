@@ -484,6 +484,8 @@ pub fn auto_merge(lines: Vec<OcrResult>, w: u32, h: u32, config: &MergeConfig) -
 
         let group_raw_text: String = group_lines.iter().map(|l| l.text.as_str()).collect();
         let context = dominant_spacing(&group_raw_text);
+        let preserve_upstream_no_space =
+            config.language.prefers_no_space() && config.add_space_on_merge.is_none();
 
         let mut text_content = String::new();
         for (i, line) in group_lines.iter().enumerate() {
@@ -504,7 +506,9 @@ pub fn auto_merge(lines: Vec<OcrResult>, w: u32, h: u32, config: &MergeConfig) -
             };
 
             if is_new_line {
-                if !is_hyphen_or_elision_join(&text_content, &curr.text, context) {
+                if preserve_upstream_no_space
+                    || !is_hyphen_or_elision_join(&text_content, &curr.text, context)
+                {
                     text_content.push('\n');
                 }
                 text_content.push_str(&curr.text);
@@ -512,6 +516,7 @@ pub fn auto_merge(lines: Vec<OcrResult>, w: u32, h: u32, config: &MergeConfig) -
                 let sep = match config.add_space_on_merge {
                     Some(true) => " ",
                     Some(false) => "",
+                    None if preserve_upstream_no_space => "",
                     None => fragment_separator(
                         &text_content,
                         &curr.text,
@@ -653,5 +658,32 @@ mod tests {
         let merged_forced = auto_merge(cjk_forced, 1000, 1000, &jp_forced_space);
         assert_eq!(merged_forced.len(), 1);
         assert_eq!(merged_forced[0].text, "日本 語学");
+    }
+
+    #[test]
+    fn preserves_upstream_no_space_behavior_for_latin_groups_on_japanese_pages() {
+        let jp_default = MergeConfig {
+            language: OcrLanguage::Japanese,
+            add_space_on_merge: None,
+            ..MergeConfig::default()
+        };
+
+        // Two Latin fragments with a large gap (ratio = 12/30 = 0.4 > 0.18) stay joined as "OK".
+        let latin_same_row = vec![
+            make_line("O", 100.0, 100.0, 40.0, 30.0),
+            make_line("K", 152.0, 100.0, 40.0, 30.0),
+        ];
+        let merged_ok = auto_merge(latin_same_row, 1000, 1000, &jp_default);
+        assert_eq!(merged_ok.len(), 1);
+        assert_eq!(merged_ok[0].text, "OK");
+
+        // A Latin line ending in '-' followed by another line keeps '\n'.
+        let latin_hyphen_lines = vec![
+            make_line("AB-", 100.0, 100.0, 80.0, 30.0),
+            make_line("CD", 100.0, 134.0, 80.0, 30.0),
+        ];
+        let merged_hyphen = auto_merge(latin_hyphen_lines, 1000, 1000, &jp_default);
+        assert_eq!(merged_hyphen.len(), 1);
+        assert_eq!(merged_hyphen[0].text, "AB-\nCD");
     }
 }
