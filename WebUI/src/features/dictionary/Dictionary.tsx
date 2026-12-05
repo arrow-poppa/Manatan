@@ -148,7 +148,7 @@ export const Dictionary = () => {
 
     const handleLinkClick = useCallback(async (href: string, text: string) => {
         const newTerm = getLookupTextFromHref(href, text);
-        const cleanText = cleanPunctuation(newTerm, true).trim();
+        const cleanText = cleanPunctuation(newTerm, true, settings.yomitanLanguage).trim();
         if (!cleanText) return;
 
         // Update search term to show in input
@@ -202,10 +202,10 @@ export const Dictionary = () => {
                 return newHistory;
             });
         }
-    }, [historyIndex, maxHistory, handleSearch]);
+    }, [historyIndex, maxHistory, handleSearch, settings.yomitanLanguage]);
 
     const handleWordClick = useCallback(async (text: string, position: number) => {
-        const cleanText = cleanPunctuation(text, true).trim();
+        const cleanText = cleanPunctuation(text, true, settings.yomitanLanguage).trim();
         if (!cleanText) return;
 
         const textEncoder = new TextEncoder();

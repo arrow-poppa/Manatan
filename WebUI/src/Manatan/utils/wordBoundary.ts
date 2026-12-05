@@ -96,6 +96,17 @@ const CHARACTER_SCAN_LANGUAGES: ReadonlySet<string> = new Set([
 
 const UNKNOWN_LANGUAGE_TOKENS: ReadonlySet<string> = new Set(['', 'unknown', 'auto']);
 
+export const ELISION_ANCHOR_LANGUAGES: ReadonlyArray<string> = ['italian'];
+
+const ELISION_ANCHOR_LANGUAGE_SET: ReadonlySet<string> = new Set([...ELISION_ANCHOR_LANGUAGES, 'it']);
+
+const shouldAnchorAfterApostrophe = (language?: string | null): boolean => {
+    if (!language) {
+        return false;
+    }
+    return ELISION_ANCHOR_LANGUAGE_SET.has(language.trim().toLowerCase().replace(/_/g, '-'));
+};
+
 const clamp = (value: number, min: number, max: number): number => Math.min(Math.max(value, min), max);
 
 const codePointAtSafe = (text: string, index: number): number => text.codePointAt(index) ?? 0;
@@ -470,6 +481,7 @@ export const buildLookupSelection = (
     wholeWord: boolean,
     lineStart: number = 0,
     lineEnd: number = text.length,
+    anchorAfterApostrophe: boolean = false,
 ): LookupSelection | null => {
     if (!text.length) {
         return null;
@@ -515,6 +527,20 @@ export const buildLookupSelection = (
         end += 1;
     }
 
+    if (anchorAfterApostrophe) {
+        let apostropheIndex = -1;
+        for (let i = tap - 1; i >= start; i -= 1) {
+            const cp = codePointAtSafe(text, i);
+            if (isApostrophe(cp)) {
+                apostropheIndex = i;
+                break;
+            }
+        }
+        if (apostropheIndex >= start && apostropheIndex + 1 < end) {
+            start = apostropheIndex + 1;
+        }
+    }
+
     if (start >= end) {
         return null;
     }
@@ -547,7 +573,14 @@ export const prepareLookupRequest = (options: PrepareLookupOptions): PreparedLoo
         options.lineStart !== undefined && options.lineEnd !== undefined
             ? { lineStart: options.lineStart, lineEnd: options.lineEnd }
             : findLineBounds(text, tapOffset);
-    const selection = buildLookupSelection(text, tapOffset, resolution === 'word', bounds.lineStart, bounds.lineEnd);
+    const selection = buildLookupSelection(
+        text,
+        tapOffset,
+        resolution === 'word',
+        bounds.lineStart,
+        bounds.lineEnd,
+        shouldAnchorAfterApostrophe(language),
+    );
     const safeTap = clamp(tapOffset, 0, text.length);
     const startChar = selection ? selection.start : safeTap;
     const endChar = selection ? selection.end : safeTap;

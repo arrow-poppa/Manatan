@@ -257,6 +257,48 @@ describe('prepareLookupRequest shared helper', () => {
         expect(overridePrepared.resolution).toBe('character');
         expect(overridePrepared.startChar).toBe(2);
     });
+
+    it('anchors Italian taps after apostrophe while keeping French and English word starts', () => {
+        const italian = "dell'anno scorso";
+        const italianPrepared = prepareLookupRequest({
+            text: italian,
+            tapOffset: italian.indexOf('nno'),
+            language: 'italian',
+            scanResolution: '',
+        });
+        expect(italianPrepared.resolution).toBe('word');
+        expect(italianPrepared.selection?.query).toBe('anno');
+        expect(italianPrepared.startChar).toBe(5);
+
+        const italianSmart = 'dell\u2019anno';
+        const italianSmartPrepared = prepareLookupRequest({
+            text: italianSmart,
+            tapOffset: 6,
+            language: 'italian',
+            scanResolution: '',
+        });
+        expect(italianSmartPrepared.selection?.query).toBe('anno');
+
+        const french = "l'esprit libre";
+        const frenchPrepared = prepareLookupRequest({
+            text: french,
+            tapOffset: french.indexOf('esprit') + 2,
+            language: 'french',
+            scanResolution: '',
+        });
+        expect(frenchPrepared.selection?.query).toBe("l'esprit");
+        expect(frenchPrepared.startChar).toBe(0);
+
+        const english = "don't stop";
+        const englishPrepared = prepareLookupRequest({
+            text: english,
+            tapOffset: english.indexOf('t'),
+            language: 'english',
+            scanResolution: '',
+        });
+        expect(englishPrepared.selection?.query).toBe("don't");
+        expect(englishPrepared.startChar).toBe(0);
+    });
 });
 
 describe('language-agnostic punctuation and shared no-space list', () => {

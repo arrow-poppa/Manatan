@@ -181,10 +181,14 @@ impl LookupService {
                 continue;
             }
 
-            let candidates = self.generate_candidates(&substring, language);
+            let lookup_substring = match resolution {
+                LookupResolution::Word => normalize_word_mode_apostrophes(&substring),
+                LookupResolution::Character => substring.clone(),
+            };
+            let candidates = self.generate_candidates(&lookup_substring, language);
 
             for candidate in candidates {
-                if !self.is_valid_candidate(&substring, &candidate.word, language) {
+                if !self.is_valid_candidate(&lookup_substring, &candidate.word, language) {
                     continue;
                 }
 
@@ -909,9 +913,20 @@ fn is_horizontal_space(ch: char) -> bool {
     ch == ' ' || ch == '\t' || ch == '\u{00A0}'
 }
 
+fn normalize_word_mode_apostrophes(text: &str) -> String {
+    text.chars()
+        .map(|ch| match ch {
+            '\u{2019}' | '\u{02BC}' => '\'',
+            _ => ch,
+        })
+        .collect()
+}
+
 /// Collects word-bounded prefix candidates (longest to shortest) from `search_text`, bounded by at
 /// most `WORD_SCAN_MAX_WORDS` words and `WORD_SCAN_MAX_CHARS` characters. Never returns a candidate
-/// that terminates mid-word.
+/// that terminates mid-word. For the first word, also emits boundary ends immediately before each
+/// internal word connector (`'`, `’`, `-`, `‐`, `‑`) so enclitics and hyphenated compounds fall
+/// back cleanly (e.g., `levantou-se` -> `levantou-se`, `levantou`).
 pub fn collect_word_bounded_prefixes(search_text: &str) -> Vec<String> {
     let line_text = search_text
         .split(['\n', '\r', '\u{200B}'])
@@ -924,11 +939,16 @@ pub fn collect_word_bounded_prefixes(search_text: &str) -> Vec<String> {
 
     let window_len = all_chars.len().min(WORD_SCAN_MAX_CHARS);
     let mut word_ends = Vec::new();
+    let mut word_count = 0usize;
     let mut pos = 0usize;
 
-    while word_ends.len() < WORD_SCAN_MAX_WORDS && pos < window_len {
+    while word_count < WORD_SCAN_MAX_WORDS && pos < window_len {
         let word_start = pos;
+        let is_first_word = word_count == 0;
         while pos < window_len && is_word_char_at(&all_chars, pos) {
+            if is_first_word && pos > word_start && is_internal_word_connector(all_chars[pos]) {
+                word_ends.push(pos);
+            }
             pos += 1;
         }
         if pos == word_start {
@@ -942,6 +962,7 @@ pub fn collect_word_bounded_prefixes(search_text: &str) -> Vec<String> {
         }
 
         word_ends.push(pos);
+        word_count += 1;
 
         let ws_start = pos;
         while pos < window_len && is_horizontal_space(all_chars[pos]) {
@@ -952,6 +973,8 @@ pub fn collect_word_bounded_prefixes(search_text: &str) -> Vec<String> {
         }
     }
 
+    word_ends.sort_unstable();
+    word_ends.dedup();
     word_ends
         .into_iter()
         .rev()
@@ -1147,5 +1170,57 @@ mod tests {
                 .all(|p| p.chars().count() <= WORD_SCAN_MAX_CHARS)
         );
         assert!(long_prefixes.iter().all(|p| !p.contains("supercal")));
+    }
+
+    #[test]
+    fn word_mode_matches_portuguese_enclitic_and_french_typographic_elision() {
+        let (state, dir) = make_test_state(&[
+            ("levantou", "stood up"),
+            ("esprit", "mind"),
+            ("bem-estar", "well-being"),
+            ("bem", "well"),
+        ]);
+        let service = LookupService::new();
+
+        let enclitic = service.search_with_resolution(
+            &state,
+            "levantou-se cedo",
+            0,
+            DeinflectLanguage::Portuguese,
+            LookupResolution::Word,
+        );
+        assert!(!enclitic.is_empty());
+        assert_eq!(
+            enclitic[0].0.span_chars.end,
+            "levantou".chars().count() as u64
+        );
+
+        let french_elision = service.search_with_resolution(
+            &state,
+            "l\u{2019}esprit libre",
+            0,
+            DeinflectLanguage::French,
+            LookupResolution::Word,
+        );
+        assert!(!french_elision.is_empty());
+        assert_eq!(
+            french_elision[0].0.span_chars.end,
+            "l\u{2019}esprit".chars().count() as u64
+        );
+
+        let compound = service.search_with_resolution(
+            &state,
+            "bem-estar social",
+            0,
+            DeinflectLanguage::Portuguese,
+            LookupResolution::Word,
+        );
+        assert!(!compound.is_empty());
+        assert_eq!(
+            compound[0].0.span_chars.end,
+            "bem-estar".chars().count() as u64
+        );
+
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

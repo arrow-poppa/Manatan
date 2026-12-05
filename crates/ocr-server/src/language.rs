@@ -176,7 +176,8 @@ impl OcrLanguage {
     /// (`LocaleContext.language`).
     pub fn lens_language_hint(&self) -> &'static str {
         match self {
-            OcrLanguage::Japanese => "ja",
+            // kept as upstream sent it; switching to 'ja' is unverified against the live endpoint
+            OcrLanguage::Japanese => "jp",
             OcrLanguage::English => "en",
             OcrLanguage::Chinese => "zh",
             OcrLanguage::Korean => "ko",
@@ -274,7 +275,7 @@ mod tests {
 
     #[test]
     fn lens_language_hints_use_bcp47_codes() {
-        assert_eq!(OcrLanguage::Japanese.lens_language_hint(), "ja");
+        assert_eq!(OcrLanguage::Japanese.lens_language_hint(), "jp");
         assert_eq!(OcrLanguage::English.lens_language_hint(), "en");
         assert_eq!(OcrLanguage::Portuguese.lens_language_hint(), "pt");
         assert_eq!(OcrLanguage::Spanish.lens_language_hint(), "es");

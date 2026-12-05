@@ -217,8 +217,12 @@ pub fn get_cache_key(url: &str, language: Option<OcrLanguage>) -> String {
     }
 }
 
-fn post_process_text(text: String, _language: OcrLanguage) -> String {
-    crate::word_boundary::strip_spaces_between_unspaced(&text)
+fn post_process_text(text: String, language: OcrLanguage) -> String {
+    if language.prefers_no_space() {
+        text.replace(char::is_whitespace, "")
+    } else {
+        crate::word_boundary::strip_spaces_between_unspaced(&text)
+    }
 }
 
 fn decode_avif_custom(bytes: &[u8]) -> anyhow::Result<DynamicImage> {
@@ -580,18 +584,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn post_process_text_strips_spaces_only_between_unspaced_characters() {
+    fn post_process_text_preserves_no_space_behavior_and_strips_unspaced_spaces_elsewhere() {
         assert_eq!(
             post_process_text("今日 は いい 天気".to_string(), OcrLanguage::Japanese),
             "今日はいい天気"
+        );
+        assert_eq!(
+            post_process_text("日本語 Hello World テスト".to_string(), OcrLanguage::Japanese),
+            "日本語HelloWorldテスト"
         );
         assert_eq!(
             post_process_text("Hello World".to_string(), OcrLanguage::English),
             "Hello World"
         );
         assert_eq!(
-            post_process_text("日本語 Hello World テスト".to_string(), OcrLanguage::Japanese),
+            post_process_text("日本語 Hello World テスト".to_string(), OcrLanguage::English),
             "日本語 Hello World テスト"
+        );
+        assert_eq!(
+            post_process_text("今日 は English".to_string(), OcrLanguage::English),
+            "今日は English"
         );
         assert_eq!(
             post_process_text("voy a escoger".to_string(), OcrLanguage::Spanish),

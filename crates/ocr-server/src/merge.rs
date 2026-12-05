@@ -6,9 +6,7 @@ use regex::Regex;
 use crate::{
     language::OcrLanguage,
     logic::{BoundingBox, OcrResult},
-    word_boundary::{
-        dominant_spacing, fragment_separator, gap_ratio, is_hyphen_or_elision_join, line_separator,
-    },
+    word_boundary::{dominant_spacing, fragment_separator, gap_ratio, is_hyphen_or_elision_join},
 };
 
 lazy_static! {
@@ -512,8 +510,8 @@ pub fn auto_merge(lines: Vec<OcrResult>, w: u32, h: u32, config: &MergeConfig) -
                 text_content.push_str(&curr.text);
             } else {
                 let sep = match config.add_space_on_merge {
+                    Some(true) => " ",
                     Some(false) => "",
-                    Some(true) => line_separator(&text_content, &curr.text, context),
                     None => fragment_separator(
                         &text_content,
                         &curr.text,
@@ -555,7 +553,7 @@ pub fn auto_merge(lines: Vec<OcrResult>, w: u32, h: u32, config: &MergeConfig) -
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::word_boundary::ScriptSpacing;
+    use crate::word_boundary::{ScriptSpacing, line_separator};
 
     fn make_line(text: &str, x: f64, y: f64, width: f64, height: f64) -> OcrResult {
         OcrResult {
@@ -642,5 +640,18 @@ mod tests {
         let merged_cjk = auto_merge(cjk_fragments, 1000, 1000, &jp_cfg);
         assert_eq!(merged_cjk.len(), 1);
         assert_eq!(merged_cjk[0].text, "日本語学");
+
+        let jp_forced_space = MergeConfig {
+            language: OcrLanguage::Japanese,
+            add_space_on_merge: Some(true),
+            ..MergeConfig::default()
+        };
+        let cjk_forced = vec![
+            make_line("日本", 100.0, 100.0, 60.0, 30.0),
+            make_line("語学", 172.0, 100.0, 60.0, 30.0),
+        ];
+        let merged_forced = auto_merge(cjk_forced, 1000, 1000, &jp_forced_space);
+        assert_eq!(merged_forced.len(), 1);
+        assert_eq!(merged_forced[0].text, "日本 語学");
     }
 }
